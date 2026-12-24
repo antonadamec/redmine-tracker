@@ -56,6 +56,7 @@ jobs:
           & $iscc.FullName "/DAppVersion=${{ steps.version.outputs.version }}" "/DSource=$pwd\build\windows\x64\runner\Release" installer\redmine_tracker.iss
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Skúšobná inštalácia a spustenie
+        timeout-minutes: 5
         if: ${{ !cancelled() }}
         shell: pwsh
         run: installer\check.ps1
@@ -66,6 +67,7 @@ jobs:
           path: build/screenshot.png
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v7
+        if: always()
         with:
           name: instalator
           path: build/installer/*.exe

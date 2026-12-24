@@ -1,7 +1,8 @@
 ﻿# Nainštaluje práve zostavený inštalátor, spustí appku, odfotí ju a odinštaluje.
 $ErrorActionPreference = 'Stop'
 $setup = Get-Item build\installer\*-setup.exe
-Start-Process $setup.FullName '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait
+$install = Start-Process $setup.FullName '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -PassThru
+if (-not $install.WaitForExit(120000)) { throw 'Inštalátor neskončil' }
 $app = "$env:LOCALAPPDATA\Programs\Redmine Tracker"
 
 # Prvé spustenie nechá okno viditeľné.
