@@ -71,9 +71,35 @@ jobs:
           path: build/installer/*.exe
           if-no-files-found: error
 
+  # Synchronizácia a pravidlá databázy proti skutočnému emulátoru Firebase.
+  firebase:
+    if: github.event_name == 'push' || !startsWith(github.head_ref, 'claude/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 25
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.50.4
+          cache: true
+      - run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libx11-dev libxi-dev
+      - run: flutter pub get
+      - run: dart run tool/firebase/write_rules.dart
+      - name: Testy synchronizácie
+        working-directory: tool/firebase
+        env:
+          FIREBASE_EMULATOR: 1
+        run: >
+          npx --yes firebase-tools@16 emulators:exec --project demo-tracker
+          "cd ../.. && flutter test test/device_sync_test.dart"
+
   # Nová verzia v pubspec.yaml na vetve main = nové vydanie.
   release:
-    needs: build
+    needs: [build, firebase]
     if: github.ref == 'refs/heads/main' && github.event_name == 'push' && needs.build.outputs.version != ''
     runs-on: ubuntu-latest
     permissions:

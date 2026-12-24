@@ -10,6 +10,8 @@ lokálne, do Redmine odíde až po ručnom potvrdení.
   a appka upozorní na možnú duplicitu.
 - Nečinnosť, zamknutie počítača, uspanie a hibernácia zastavia časovač pri poslednej aktivite.
 - Denný a mesačný zostatok podľa pracovného fondu, slovenských sviatkov a neprítomností.
+- Voliteľná synchronizácia neodoslaného času a časovača medzi vlastnými počítačmi cez
+  vlastnú databázu Firebase.
 - Ikona v lište, globálna skratka, spustenie po štarte Windows, svetlý a tmavý režim.
 
 ## Inštalácia
@@ -33,6 +35,28 @@ API kľúč sa nezapisuje do databázy ani do logov a posiela sa len na zadanú 
 Appka číta iba čas poslednej aktivity klávesnice a myši (`GetLastInputInfo`), nie klávesy,
 okná ani obsah obrazovky.
 
+## Synchronizácia medzi počítačmi
+
+Predvolene je vypnutá a všetko ostáva v počítači. Zapína sa v Nastaveniach na záložke
+Synchronizácia, kde je aj návod po krokoch na vytvorenie vlastnej databázy Firebase
+Realtime Database a pravidlá na skopírovanie. Appka v sebe nemá žiadnu databázu ani kľúč.
+
+- Synchronizujú sa záznamy: úloha, čas, aktivita, komentár a stav. Neprítomnosti, pracovný
+  fond a nastavenia ostávajú v každom počítači zvlášť. API kľúč z Redmine sa neposiela.
+- Beží naraz len jeden časovač. Nečinnosť sleduje počítač, na ktorom sa spustil.
+- Pri zmene toho istého záznamu na dvoch miestach platí neskoršia úprava, úprava vyhrá nad
+  zmazaním a odoslaný záznam sa už nemení.
+- Pred odoslaním do Redmine si počítač záznam obsadí, takže ho nepošlú dva naraz.
+- Heslo sa neukladá, obnovovací token je v zabezpečenom úložisku Windows.
+
+Štruktúra databázy je pripravená aj na jednu spoločnú databázu pre firmu:
+
+```
+users/{uid}/entries/{uid záznamu}   záznamy, prístup má len ich vlastník
+admins/{uid}: true                  správcovia, dopĺňajú sa len v konzole Firebase
+company/…                           firemné nastavenia, mení ich správca (zatiaľ nevyužité)
+```
+
 ## Vývoj
 
 Treba Flutter 3.50.4 a Visual Studio 2022 s balíkom „Desktop development with C++“
@@ -48,7 +72,7 @@ flutter build windows --release   # build do build\windows\x64\runner\Release
 Inštalátor (treba [Inno Setup](https://jrsoftware.org/isinfo.php)):
 
 ```sh
-iscc /DAppVersion=0.0.1 /DSource=%CD%\build\windows\x64\runner\Release installer\redmine_tracker.iss
+iscc /DAppVersion=0.1.0 /DSource=%CD%\build\windows\x64\runner\Release installer\redmine_tracker.iss
 ```
 
 Po zmene tabuliek v `lib/data/database.dart` spustite `dart run build_runner build`.
@@ -56,13 +80,24 @@ Testy bežia aj na Linuxe (treba `libgtk-3-dev libx11-dev libxi-dev`), Redmine j
 vždy len napodobnený. `integration_test` spúšťa skutočnú appku a mení uložený kľúč, preto
 patrí len do CI.
 
+Synchronizácia sa dá vyskúšať proti emulátoru Firebase (treba Node.js a Java 25):
+
+```sh
+dart run tool/firebase/write_rules.dart
+cd tool/firebase
+npx firebase-tools emulators:exec --project demo-tracker "cd ../.. && flutter test test/device_sync_test.dart"
+```
+
+S premennou prostredia `FIREBASE_EMULATOR=1`, inak testy použijú napodobnený Firebase v pamäti.
+
 ### Štruktúra
 
 ```
 lib/domain      čisté pravidlá: formáty, sviatky, zostatok, duplicity
 lib/data        databáza (drift, SQLite)
+lib/firebase    klient Firebase cez REST a pravidlá databázy
 lib/redmine     klient Redmine REST API
-lib/services    časovač, záznamy, odosielanie, načítanie z Redmine, stav appky
+lib/services    časovač, záznamy, odosielanie, načítanie z Redmine, synchronizácia, stav appky
 lib/platform    rozhranie Desktop a jeho implementácia pre Windows
 lib/ui          obrazovky a dialógy
 windows/runner  okno, udalosti zamknutia a uspania
@@ -76,7 +111,7 @@ installer       inštalátor a jeho skúška
 | `time_entries` | Lokálne záznamy. Najviac jeden bez konca (beží). Stav `draft`, `sending`, `verifying`, `failed`, `sent`. Odoslané chráni trigger proti zmene aj zmazaniu. |
 | `remote_entries`, `synced_months` | Kópia mojich záznamov z Redmine a kedy sa mesiac načítal. |
 | `separated_pairs` | Dvojice, o ktorých používateľ povedal, že to nie je duplicita. |
-| `entry_changes` | Čo sa kedy zmenilo, pre budúcu synchronizáciu zariadení. |
+| `entry_changes`, `sync_bases` | Zmeny, ktoré ešte nie sú vo Firebase, a verzia, z ktorej lokálny záznam vychádza. |
 | `issues` | Naposledy videné úlohy, obľúbené. |
 | `fund_versions`, `absence_types`, `absences`, `custom_holidays` | Pracovný fond a neprítomnosti. |
 | `prefs` | Nastavenia (bez API kľúča). |
