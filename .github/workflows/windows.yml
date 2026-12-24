@@ -28,7 +28,8 @@ jobs:
           cache: true
       - id: version
         shell: bash
-        run: echo "version=$(sed -n 's/^version: *\([0-9.]*\).*/\1/p' pubspec.yaml)" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "version=$(sed -n 's/^version: *\([0-9.]*\).*/\1/p' pubspec.yaml)" >> "$GITHUB_OUTPUT"
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter test
