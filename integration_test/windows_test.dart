@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:nativeapi_flutter/nativeapi_flutter.dart';
 import 'package:redmine_tracker/main.dart' as tracker;
+import 'package:redmine_tracker/platform/desktop.dart';
 import 'package:redmine_tracker/platform/window_frame.dart';
 import 'package:redmine_tracker/platform/windows_desktop.dart';
 
@@ -53,10 +54,12 @@ void main() {
     expect(now.difference(input), lessThan(const Duration(days: 2)));
 
     // API kľúč v zabezpečenom úložisku.
-    await desktop.writeApiKey('skúška');
-    expect(await desktop.readApiKey(), 'skúška');
-    await desktop.writeApiKey(null);
-    expect(await desktop.readApiKey(), isNull);
+    for (final secret in Secret.values) {
+      await desktop.writeSecret(secret, 'skúška');
+      expect(await desktop.readSecret(secret), 'skúška');
+      await desktop.writeSecret(secret, null);
+      expect(await desktop.readSecret(secret), isNull);
+    }
 
     // Globálna skratka: obsadená sa druhýkrát zaregistrovať nedá.
     expect(desktop.setHotkey('Ctrl+Alt+F9', () {}), isTrue);

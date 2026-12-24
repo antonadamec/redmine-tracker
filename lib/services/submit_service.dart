@@ -35,6 +35,9 @@ class SubmitService {
   final List<Duration> verifyDelays;
   bool _busy = false;
 
+  /// Obsadí záznam pre toto zariadenie. false = medzitým ho zmenilo iné.
+  Future<bool> Function(int id)? claim;
+
   /// Odošle vybrané záznamy po jednom. POST sa nikdy sám neopakuje.
   Future<SubmitResult> submit(RedmineClient client, Iterable<int> ids) async {
     if (_busy) throw const UserError('Odosielanie už prebieha.');
@@ -96,6 +99,7 @@ class SubmitService {
         error: const Value(null),
       ),
     );
+    if (claim != null && !await claim!(e.id)) return EntryStatus.failed;
     try {
       final created = await client.createTimeEntry(
         issueId: e.issueId,
@@ -192,11 +196,22 @@ class SubmitService {
         _db.timeEntries,
       )..where((e) => e.status.equalsValue(EntryStatus.verifying))).get();
       for (final e in open) {
+        if (e.device != null && await _claimedRecently(e.uid)) continue;
         await verify(client, e.id);
       }
     } finally {
       _busy = false;
     }
+  }
+
+  /// Iné zariadenie môže záznam práve posielať, dostane na to čas.
+  Future<bool> _claimedRecently(String uid) async {
+    final base = await (_db.select(
+      _db.syncBases,
+    )..where((b) => b.uid.equals(uid))).getSingleOrNull();
+    return base != null &&
+        _now().millisecondsSinceEpoch - base.at <
+            const Duration(minutes: 10).inMilliseconds;
   }
 
   Future<void> _markSent(int id, RedmineTime created) =>

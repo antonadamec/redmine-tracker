@@ -1,11 +1,22 @@
 import '../services/timer_service.dart';
 
+enum Secret {
+  redmineKey('redmine_api_key'),
+
+  /// Prihlásenie do Firebase. Heslo sa neukladá nikde.
+  firebaseToken('firebase_refresh_token');
+
+  const Secret(this.storageKey);
+  final String storageKey;
+}
+
 /// To, čo appka potrebuje od systému. V testoch sa nahrádza.
 abstract class Desktop {
   DateTime lastInput(DateTime now);
 
-  Future<String?> readApiKey();
-  Future<void> writeApiKey(String? key);
+  /// Tajomstvá patria do zabezpečeného úložiska, nie do databázy.
+  Future<String?> readSecret(Secret secret);
+  Future<void> writeSecret(Secret secret, String? value);
 
   /// Zaregistruje globálnu skratku. Vráti false, ak je obsadená.
   bool setHotkey(String? accelerator, void Function() onPressed);
@@ -14,6 +25,10 @@ abstract class Desktop {
   void onSession(void Function(SessionEvent) listener);
   void showWindow();
   void quit();
+  void openUrl(String url);
+
+  /// Názov tohto počítača, uvidia ho ostatné moje zariadenia.
+  String get deviceName;
   void updateTray(TrayState state);
 }
 

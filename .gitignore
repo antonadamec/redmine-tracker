@@ -49,3 +49,5 @@ app.*.map.json
 
 # Snímky obrazoviek z testov
 /screenshots/
+/tool/firebase/database.rules.json
+*-debug.log

@@ -61,16 +61,31 @@ class TimeEntries extends Table {
   /// len medzi novšími záznamami.
   IntColumn get submitAfterId => integer().nullable()();
   DateTimeColumn get sentAt => dateTime().nullable()();
+
+  /// Názov iného zariadenia, na ktorom záznam beží alebo sa odosiela.
+  TextColumn get device => text().nullable()();
 }
 
-/// Posledná zmena každého záznamu vrátane zmazaných, podklad na neskoršiu
-/// synchronizáciu medzi inštaláciami. Plnia ju triggery, kód do nej nepíše.
+/// Zmeny záznamov vrátane zmazaných, ktoré ešte nie sú vo Firebase. Plnia ju
+/// triggery, synchronizácia z nej odoberá.
 class EntryChanges extends Table {
   TextColumn get uid => text()();
 
   /// Milisekundy od roku 1970, UTC.
   IntColumn get changedAt => integer()();
   BoolColumn get deleted => boolean()();
+
+  @override
+  Set<Column> get primaryKey => {uid};
+}
+
+/// Verzia záznamu vo Firebase, z ktorej vychádza ten lokálny.
+@DataClassName('SyncBase')
+class SyncBases extends Table {
+  TextColumn get uid => text()();
+
+  /// Čas zápisu na serveri, milisekundy od roku 1970.
+  IntColumn get at => integer()();
 
   @override
   Set<Column> get primaryKey => {uid};
@@ -173,6 +188,7 @@ class Prefs extends Table {
     Issues,
     TimeEntries,
     EntryChanges,
+    SyncBases,
     RemoteEntries,
     SyncedMonths,
     SeparatedPairs,
@@ -187,7 +203,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -242,6 +258,12 @@ class AppDatabase extends _$AppDatabase {
       ]) {
         await into(absenceTypes)
             .insert(AbsenceTypesCompanion.insert(name: name, effect: effect));
+      }
+    },
+    onUpgrade: (m, from, _) async {
+      if (from < 2) {
+        await m.createTable(syncBases);
+        await m.addColumn(timeEntries, timeEntries.device);
       }
     },
     beforeOpen: (_) async {

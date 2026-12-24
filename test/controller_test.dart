@@ -2,14 +2,17 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:redmine_tracker/data/database.dart';
 import 'package:redmine_tracker/domain/format.dart';
 import 'package:redmine_tracker/domain/models.dart';
+import 'package:redmine_tracker/firebase/firebase_client.dart';
 import 'package:redmine_tracker/services/app_controller.dart';
 import 'package:redmine_tracker/services/entry_service.dart';
 
+import 'fake_firebase.dart';
 import 'helpers.dart';
 
 void main() {
   late AppDatabase db;
   late FakeRedmine redmine;
+  late FakeFirebase firebase;
   late FakeDesktop desktop;
   late AppController app;
   late DateTime now;
@@ -19,12 +22,15 @@ void main() {
     now = DateTime(2026, 12, 16, 15);
     db = memoryDb();
     redmine = FakeRedmine();
+    firebase = FakeFirebase();
+    await firebase.addUser('ja@example.com', 'heslo');
     desktop = FakeDesktop();
     app = AppController(
       db: db,
       desktop: desktop,
       now: () => now,
       httpClient: redmine.client,
+      firebaseHttp: firebase.client,
       verifyDelays: const [Duration.zero],
     );
     await app.init(timers: false);
@@ -200,5 +206,69 @@ void main() {
     await app.reload();
     expect(app.favorites.single, issueA);
     expect(app.recent().single, issueA);
+  });
+
+  test('synchronizácia prežije reštart bez hesla a dá sa odhlásiť', () async {
+    await add(9, 30);
+    await app.connectDevices(
+      url: firebase.url,
+      key: 'web-kluc',
+      email: 'ja@example.com',
+      password: 'heslo',
+    );
+    expect(firebase.data['ja'], hasLength(1));
+    final saved = [
+      for (final p in await db.select(db.prefs).get()) '${p.key}=${p.value}',
+    ].join('\n');
+    expect(saved, isNot(contains('heslo')));
+    expect(saved, isNot(contains('refresh-')), reason: 'len v úložisku');
+
+    AppController again() => AppController(
+      db: db,
+      desktop: desktop,
+      now: () => now,
+      httpClient: redmine.client,
+      firebaseHttp: firebase.client,
+    );
+    var second = again();
+    await second.init(timers: false);
+    await add(11, 30);
+    await second.syncDevices();
+    expect(second.devicesError, isNull);
+    expect(firebase.data['ja'], hasLength(2));
+
+    firebase.offline = true;
+    await second.syncDevices();
+    expect(second.devicesError, contains('nie je dostupný'));
+    firebase.offline = false;
+
+    await second.disconnectDevices();
+    expect(desktop.firebaseToken, isNull);
+    expect(await db.select(db.timeEntries).get(), hasLength(2));
+    second.dispose();
+    second = again();
+    await second.init(timers: false);
+    expect(second.devices, isNull);
+    second.dispose();
+  });
+
+  test('zlé údaje synchronizáciu nezapnú', () async {
+    for (final (url, key, password) in [
+      ('https://example.com', 'k', 'heslo'),
+      (firebase.url, 'zly', 'heslo'),
+      (firebase.url, 'k', 'zle'),
+    ]) {
+      await expectLater(
+        app.connectDevices(
+          url: url,
+          key: key,
+          email: 'ja@example.com',
+          password: password,
+        ),
+        throwsA(isA<FirebaseException>()),
+      );
+    }
+    expect(app.devices, isNull);
+    expect(desktop.firebaseToken, isNull);
   });
 }

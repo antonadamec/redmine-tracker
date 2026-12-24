@@ -106,7 +106,7 @@ class TimerService extends ChangeNotifier {
     final running = _running;
     _lastTick = now;
     _lastActivity = now;
-    if (running != null && _idle == null) {
+    if (running != null && running.device == null && _idle == null) {
       // Čo sa dialo, kým appka nebežala, nevieme. Krátky výpadok
       // sa započíta, pri dlhom rozhodne používateľ.
       final seen = beat == null
@@ -159,6 +159,20 @@ class TimerService extends ChangeNotifier {
     return id != null;
   });
 
+  /// Zastaví časovač v danom čase, lebo na inom zariadení začal neskorší.
+  Future<void> stopAt(DateTime at) => _serial(() async {
+    final current = await _db.runningEntry();
+    if (current != null) await _db.transaction(() => _finish(current, at));
+    await _reload();
+  });
+
+  /// Načíta stav po zmene z iného zariadenia.
+  Future<void> refresh() => _serial(() async {
+    final before = _running;
+    _running = await _db.runningEntry();
+    if (before != _running) notifyListeners();
+  });
+
   Future<void> resolveIdle(IdleChoice choice) => _serial(() async {
     await _db.transaction(() => _settleIdle(choice));
     await _reload();
@@ -209,7 +223,8 @@ class TimerService extends ChangeNotifier {
     _running = await _db.runningEntry();
     final running = _running;
     var changed = before != running;
-    if (running != null && _idle == null) {
+    // Nečinnosť časovača z iného zariadenia sleduje to zariadenie.
+    if (running != null && running.device == null && _idle == null) {
       if (now.difference(activity) >= idleLimit) {
         await _stopForIdle(running, activity);
         changed = true;
@@ -269,10 +284,14 @@ class TimerService extends ChangeNotifier {
     _running = null;
   }
 
-  Future<void> _settleIdle(IdleChoice choice) async {
+  Future<void> _settleIdle(IdleChoice wanted) async {
     final idle = _idle;
     if (idle == null) return;
     await _saveIdle(null);
+    // Medzitým mohol začať časovač na inom zariadení, ten má prednosť.
+    final choice = await _db.runningEntry() == null
+        ? wanted
+        : IdleChoice.discard;
     final now = _now();
     final entry = await _db.entry(idle.entryId);
     final editable = entry != null && entry.status.editable;

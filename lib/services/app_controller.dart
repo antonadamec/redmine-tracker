@@ -11,8 +11,10 @@ import '../domain/balance.dart';
 import '../domain/format.dart';
 import '../domain/holidays.dart';
 import '../domain/models.dart';
+import '../firebase/firebase_client.dart';
 import '../platform/desktop.dart';
 import '../redmine/redmine_client.dart';
+import 'device_sync.dart';
 import 'entry_service.dart';
 import 'submit_service.dart';
 import 'sync_service.dart';
@@ -74,6 +76,7 @@ class AppController extends ChangeNotifier {
     required this.desktop,
     DateTime Function()? now,
     this.httpClient,
+    this.firebaseHttp,
     List<Duration>? verifyDelays,
   }) : now = now ?? DateTime.now {
     timer = TimerService(
@@ -92,6 +95,7 @@ class AppController extends ChangeNotifier {
   final Desktop desktop;
   final DateTime Function() now;
   final http.Client Function()? httpClient;
+  final http.Client Function()? firebaseHttp;
 
   late final TimerService timer;
   late final EntryService entries;
@@ -109,6 +113,15 @@ class AppController extends ChangeNotifier {
   String? syncError;
   bool syncing = false;
   bool hotkeyFailed = false;
+
+  /// Synchronizácia medzi zariadeniami, null = vypnutá.
+  DeviceSync? devices;
+  FirebaseClient? _firebase;
+  DateTime? devicesSyncedAt;
+  String? devicesError;
+  String devicesUrl = '', devicesKey = '', devicesEmail = '';
+  Timer? _devicesTimer, _devicesSoon;
+  StreamSubscription<void>? _localChanges;
 
   /// Krátka správa v spodnej časti okna.
   final notice = ValueNotifier<String?>(null);
@@ -169,7 +182,26 @@ class AppController extends ChangeNotifier {
       );
     }
     _updateTray();
+    await _restoreDevices();
+    if (timers) {
+      _devicesTimer = Timer.periodic(
+        const Duration(seconds: 20),
+        (_) => unawaited(syncDevices()),
+      );
+    }
+    _localChanges = db
+        .tableUpdates(TableUpdateQuery.onTable(db.timeEntries))
+        .listen((_) {
+          if (devices == null) return;
+          _devicesSoon?.cancel();
+          _devicesSoon = Timer(const Duration(seconds: 1), () async {
+            if (!_disposed && (await devices?.hasChanges ?? false)) {
+              await syncDevices();
+            }
+          });
+        });
     if (connected) unawaited(_afterConnect());
+    unawaited(syncDevices());
   }
 
   @override
@@ -178,6 +210,10 @@ class AppController extends ChangeNotifier {
     _second?.cancel();
     _quarter?.cancel();
     unawaited(_updates?.cancel());
+    _devicesTimer?.cancel();
+    _devicesSoon?.cancel();
+    unawaited(_localChanges?.cancel());
+    _firebase?.close();
     timer.dispose();
     client?.close();
     super.dispose();
@@ -548,7 +584,7 @@ class AppController extends ChangeNotifier {
       // Poškodená vyrovnávacia pamäť, použijú sa predvolené hodnoty.
     }
     try {
-      final key = await desktop.readApiKey();
+      final key = await desktop.readSecret(Secret.redmineKey);
       hasApiKey = key != null && key.isNotEmpty;
       if (hasApiKey && s.url.isNotEmpty) client = _newClient(s.url, key!);
     } catch (_) {
@@ -599,7 +635,7 @@ class AppController extends ChangeNotifier {
   /// Údaje patria k jednému Redmine, preto sa pri zmene adresy zahodí kópia.
   Future<Named> connect(String url, String key) async {
     final useKey = key.trim().isEmpty
-        ? await desktop.readApiKey() ?? ''
+        ? await desktop.readSecret(Secret.redmineKey) ?? ''
         : key.trim();
     if (useKey.isEmpty) throw const UserError('Zadajte API kľúč.');
     final next = _newClient(url, useKey);
@@ -618,7 +654,9 @@ class AppController extends ChangeNotifier {
         await db.delete(db.syncedMonths).go();
       });
     }
-    if (key.trim().isNotEmpty) await desktop.writeApiKey(useKey);
+    if (key.trim().isNotEmpty) {
+      await desktop.writeSecret(Secret.redmineKey, useKey);
+    }
     client?.close();
     client = next;
     me = user;
@@ -694,11 +732,128 @@ class AppController extends ChangeNotifier {
     if (c == null) {
       throw const UserError('Najprv nastavte pripojenie na Redmine.');
     }
+    // Čo je už odoslané z iného zariadenia, sa nemá poslať znova.
+    await syncDevices();
     return submitter.submit(c, ids);
   }
 
   Future<void> verifyPending() async {
     final c = client;
     if (c != null) await submitter.verifyAll(c);
+  }
+
+  // ---- synchronizácia medzi zariadeniami
+
+  Future<DeviceSync> _deviceSync(FirebaseClient client) async {
+    var id = await db.pref('device.id');
+    if (id == null) await db.setPref('device.id', id = newUid());
+    return DeviceSync(
+      db,
+      timer,
+      client,
+      deviceId: id,
+      deviceName: desktop.deviceName,
+    );
+  }
+
+  FirebaseClient _newFirebase(String url, String key) => FirebaseClient(
+    databaseUrl: url,
+    apiKey: key,
+    httpClient: firebaseHttp?.call(),
+  );
+
+  Future<void> _restoreDevices() async {
+    devicesUrl = await db.pref('devices.url') ?? '';
+    devicesKey = await db.pref('devices.key') ?? '';
+    devicesEmail = await db.pref('devices.email') ?? '';
+    final uid = await db.pref('devices.uid');
+    if (uid == null) return;
+    try {
+      final token = await desktop.readSecret(Secret.firebaseToken);
+      if (token == null) throw const FormatException();
+      _useFirebase(
+        _newFirebase(devicesUrl, devicesKey)
+          ..uid = uid
+          ..refreshToken = token,
+      );
+      devices = await _deviceSync(_firebase!);
+    } catch (_) {
+      devicesError = 'Synchronizácia je odhlásená, prihláste sa znova.';
+    }
+  }
+
+  void _useFirebase(FirebaseClient? next) {
+    _firebase?.close();
+    _firebase = next;
+  }
+
+  /// Prihlási sa, overí pravidlá databázy a zapne synchronizáciu.
+  /// Heslo sa nikam neukladá.
+  Future<void> connectDevices({
+    required String url,
+    required String key,
+    required String email,
+    required String password,
+  }) async {
+    if (key.trim().isEmpty) throw const UserError('Zadajte Web API kľúč.');
+    if (email.trim().isEmpty || password.isEmpty) {
+      throw const UserError('Zadajte e-mail a heslo.');
+    }
+    final next = _newFirebase(url, key.trim());
+    final DeviceSync sync;
+    try {
+      await next.signIn(email.trim(), password);
+      sync = await _deviceSync(next);
+      await sync.check();
+      await desktop.writeSecret(Secret.firebaseToken, next.refreshToken);
+    } catch (_) {
+      next.close();
+      rethrow;
+    }
+    _useFirebase(next);
+    devices = sync;
+    devicesUrl = '${next.database}';
+    devicesKey = key.trim();
+    devicesEmail = email.trim();
+    await db.setPref('devices.url', devicesUrl);
+    await db.setPref('devices.key', devicesKey);
+    await db.setPref('devices.email', devicesEmail);
+    await db.setPref('devices.uid', next.uid);
+    await syncDevices();
+  }
+
+  /// Vypne synchronizáciu na tomto zariadení. Záznamy ostanú tu aj vo Firebase.
+  Future<void> disconnectDevices() async {
+    devices = null;
+    devicesError = null;
+    devicesSyncedAt = null;
+    _useFirebase(null);
+    submitter.claim = null;
+    await db.setPref('devices.uid', null);
+    await desktop.writeSecret(Secret.firebaseToken, null);
+    notifyListeners();
+  }
+
+  Future<void> syncDevices() async {
+    final sync = devices, firebase = _firebase;
+    if (sync == null || firebase == null || _disposed) return;
+    submitter.claim = sync.claim;
+    final token = firebase.refreshToken;
+    String? error;
+    try {
+      await sync.sync();
+      if (devices != sync) return;
+      if (firebase.refreshToken != token) {
+        await desktop.writeSecret(Secret.firebaseToken, firebase.refreshToken);
+      }
+      devicesSyncedAt = now();
+    } on FirebaseException catch (e) {
+      error = e.message;
+    } catch (_) {
+      error = 'Synchronizácia sa nepodarila, skúsi sa znova.';
+    }
+    if (_disposed || devices != sync) return;
+    devicesError = error;
+    notifyListeners();
   }
 }

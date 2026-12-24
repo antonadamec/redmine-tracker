@@ -20,7 +20,7 @@ const issueB = IssueRef(102, 'Ukážková úloha B', 'Projekt');
 
 class FakeDesktop implements Desktop {
   FakeDesktop({this.apiKey});
-  String? apiKey;
+  String? apiKey, firebaseToken, opened;
   DateTime? input;
   void Function(SessionEvent)? session;
   void Function()? hotkey;
@@ -30,9 +30,15 @@ class FakeDesktop implements Desktop {
   @override
   DateTime lastInput(DateTime now) => input ?? now;
   @override
-  Future<String?> readApiKey() async => apiKey;
+  Future<String?> readSecret(Secret secret) async =>
+      secret == Secret.redmineKey ? apiKey : firebaseToken;
   @override
-  Future<void> writeApiKey(String? key) async => apiKey = key;
+  Future<void> writeSecret(Secret secret, String? value) async =>
+      secret == Secret.redmineKey ? apiKey = value : firebaseToken = value;
+  @override
+  void openUrl(String url) => opened = url;
+  @override
+  String deviceName = 'PC';
   @override
   bool setHotkey(String? accelerator, void Function() onPressed) {
     hotkey = onPressed;

@@ -17,7 +17,6 @@ import 'desktop.dart';
 const hiddenArgument = '--hidden';
 
 const _appId = 'redmine_tracker';
-const _keyName = 'redmine_api_key';
 
 /// Bežiaca appka na Windows: okno, ikona v lište, skratka, nečinnosť, zámok.
 class WindowsDesktop implements Desktop {
@@ -102,15 +101,16 @@ class WindowsDesktop implements Desktop {
         if (event != null) listener(event);
       });
 
-  // ---- API kľúč
+  // ---- tajomstvá
 
   @override
-  Future<String?> readApiKey() => _storage.read(key: _keyName);
+  Future<String?> readSecret(Secret secret) =>
+      _storage.read(key: secret.storageKey);
 
   @override
-  Future<void> writeApiKey(String? key) => key == null
-      ? _storage.delete(key: _keyName)
-      : _storage.write(key: _keyName, value: key);
+  Future<void> writeSecret(Secret secret, String? value) => value == null
+      ? _storage.delete(key: secret.storageKey)
+      : _storage.write(key: secret.storageKey, value: value);
 
   // ---- okno
 
@@ -127,6 +127,12 @@ class WindowsDesktop implements Desktop {
     _tray?.setVisible(false);
     Application.instance.quit(0);
   }
+
+  @override
+  void openUrl(String url) => UrlOpener.instance.open(url);
+
+  @override
+  String get deviceName => Platform.localHostname;
 
   @override
   bool setHotkey(String? accelerator, void Function() onPressed) {
