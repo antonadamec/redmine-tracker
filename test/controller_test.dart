@@ -1,0 +1,204 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:redmine_tracker/data/database.dart';
+import 'package:redmine_tracker/domain/format.dart';
+import 'package:redmine_tracker/domain/models.dart';
+import 'package:redmine_tracker/services/app_controller.dart';
+import 'package:redmine_tracker/services/entry_service.dart';
+
+import 'helpers.dart';
+
+void main() {
+  late AppDatabase db;
+  late FakeRedmine redmine;
+  late FakeDesktop desktop;
+  late AppController app;
+  late DateTime now;
+  final day = DateTime.utc(2026, 12, 16);
+
+  setUp(() async {
+    now = DateTime(2026, 12, 16, 15);
+    db = memoryDb();
+    redmine = FakeRedmine();
+    desktop = FakeDesktop();
+    app = AppController(
+      db: db,
+      desktop: desktop,
+      now: () => now,
+      httpClient: redmine.client,
+      verifyDelays: const [Duration.zero],
+    );
+    await app.init(timers: false);
+  });
+  tearDown(() async {
+    await pumpEventQueue(times: 100);
+    app.dispose();
+    await pumpEventQueue();
+    await db.close();
+  });
+
+  Future<int> add(int from, int minutes, [IssueRef issue = issueA]) =>
+      app.entries.add(
+        issue: issue,
+        start: DateTime(2026, 12, 16, from),
+        end: DateTime(2026, 12, 16, from, minutes),
+        activityId: 9,
+      );
+  Future<void> connect() async {
+    await app.connect('redmine.example.com', 'test-key');
+    await pumpEventQueue(times: 200);
+  }
+
+  test('súčet dňa: draft, odoslané aj z Redmine, každé raz', () async {
+    redmine.addTime(issue: 102, day: '2026-12-16', hours: 0.42);
+    await connect();
+    final sent = await add(8, 60);
+    await add(10, 30);
+    expect((await app.submit([sent])).ok, isTrue);
+    await app.refresh();
+    await app.reload();
+    expect(app.rowsFor(day).map((r) => r.state), [
+      RowState.sent,
+      RowState.draft,
+      RowState.external,
+    ]);
+    expect(app.workedOn(day), 60 + 30 + 25);
+    await app.saveSettings((s) => s.countDrafts = false);
+    expect(app.workedOn(day), 60 + 25);
+  });
+
+  test('možná duplicita sa ráta raz, po rozhodnutí podľa voľby', () async {
+    redmine.addTime(issue: 101, day: '2026-12-16', hours: 1);
+    await connect();
+    final id = await add(8, 58);
+    await app.reload();
+    expect(app.rowsFor(day).first.state, RowState.duplicate);
+    expect(app.workedOn(day), 60);
+    await app.entries.markSeparate(id, 9000);
+    await app.reload();
+    expect(app.workedOn(day), 118);
+  });
+
+  test('záznam zmazaný v Redmine sa prestane rátať', () async {
+    await connect();
+    final id = await add(8, 60);
+    await app.submit([id]);
+    redmine.times.clear();
+    now = now.add(const Duration(minutes: 1));
+    await app.refresh();
+    await app.reload();
+    expect(app.rowsFor(day).single.missing, isTrue);
+    expect(app.workedOn(day), 0);
+  });
+
+  test('bežiaci časovač cez polnoc sa ráta každému dňu jeho časť', () async {
+    now = DateTime(2026, 12, 16, 23);
+    await app.startIssue(issueA);
+    now = DateTime(2026, 12, 17, 1, 30);
+    await app.reload();
+    expect(app.workedOn(day), 60);
+    expect(app.workedOn(addDays(day, 1)), 90);
+  });
+
+  test('zmena fondu neprepočíta staršie dni', () async {
+    await db
+        .into(db.fundVersions)
+        .insert(
+          FundVersionsCompanion.insert(
+            validFrom: day,
+            mon: 360,
+            tue: 360,
+            wed: 360,
+            thu: 360,
+            fri: 360,
+            sat: 0,
+            sun: 0,
+          ),
+        );
+    await app.reload();
+    expect(app.dayBalance(addDays(day, -1)).fund, 480);
+    expect(app.dayBalance(day).fund, 360);
+  });
+
+  test('prenos zostatku do ďalšieho mesiaca', () async {
+    final dec = DateTime.utc(2026, 12), nov = DateTime.utc(2026, 11);
+    final november = app.monthBalance(nov).closed;
+    expect(november, isNegative);
+    expect(app.monthBalance(dec).carried, 0);
+    await app.saveSettings((s) => s.carryFrom = nov);
+    expect(app.monthBalance(dec).carried, november);
+  });
+
+  test('skratka zastaví a znova spustí poslednú úlohu', () async {
+    await app.startIssue(issueA);
+    desktop.hotkey!();
+    now = now.add(const Duration(minutes: 5));
+    await pumpEventQueue();
+    expect(app.timer.running, isNull);
+    await app.reload();
+    desktop.hotkey!();
+    await pumpEventQueue();
+    expect(app.timer.running!.issueId, issueA.id);
+    expect(desktop.tray!.running, isTrue);
+  });
+
+  test('API kľúč nie je v databáze ani v nastaveniach', () async {
+    await connect();
+    expect(desktop.apiKey, 'test-key');
+    final prefs = await db.select(db.prefs).get();
+    expect(prefs.any((p) => p.value.contains('test-key')), isFalse);
+  });
+
+  test('zmeny aj zmazania záznamov sa evidujú pod globálnym ID', () async {
+    final a = await add(9, 30), b = await add(11, 45);
+    final uids = [(await db.entry(a))!.uid, (await db.entry(b))!.uid];
+    expect(uids.toSet().length, 2);
+    await app.entries.delete([a]);
+    final log = {
+      for (final c in await db.select(db.entryChanges).get()) c.uid: c.deleted,
+    };
+    expect(log, {uids[0]: true, uids[1]: false});
+  });
+
+  group('ručné úpravy', () {
+    test('rozdelenie zachová súčet', () async {
+      final id = await add(9, 95);
+      await app.entries.split(
+        id,
+        DateTime(2026, 12, 16, 9, 50),
+        first: (issueA, 'a'),
+        second: (issueB, 'b'),
+      );
+      await app.reload();
+      final rows = app.rowsFor(day);
+      expect(rows.map((r) => (r.issue.id, r.minutes, r.comment)), [
+        (101, 50, 'a'),
+        (102, 45, 'b'),
+      ]);
+    });
+
+    test('zlúčenie sčíta trvania bez prestávky', () async {
+      final a = await add(9, 30), b = await add(11, 45);
+      await app.entries.merge([a, b]);
+      await app.reload();
+      expect(app.rowsFor(day).single.minutes, 75);
+    });
+
+    test('rôzne úlohy sa zlúčiť nedajú', () async {
+      final a = await add(9, 30), b = await add(11, 45, issueB);
+      await expectLater(app.entries.merge([a, b]), throwsA(isA<UserError>()));
+    });
+
+    test('koniec pred začiatkom sa odmietne', () async {
+      await expectLater(add(9, 0), throwsA(isA<UserError>()));
+      await expectLater(add(9, -5), throwsA(isA<UserError>()));
+    });
+  });
+
+  test('obľúbená úloha ostane obľúbená aj po ďalšom použití', () async {
+    await app.toggleFavorite(issueA);
+    await db.rememberIssue(issueA, usedAt: now);
+    await app.reload();
+    expect(app.favorites.single, issueA);
+    expect(app.recent().single, issueA);
+  });
+}
