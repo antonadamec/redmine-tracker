@@ -8,6 +8,7 @@ import 'package:redmine_tracker/domain/models.dart';
 import 'package:redmine_tracker/services/app_controller.dart';
 import 'package:redmine_tracker/ui/app.dart';
 
+import 'fake_firebase.dart';
 import 'helpers.dart';
 
 /// S `SCREENSHOTS=<priečinok>` uloží aj snímky obrazoviek s vymyslenými dátami.
@@ -42,6 +43,7 @@ Future<void> loadFonts() async {
 void main() {
   late AppDatabase db;
   late FakeRedmine redmine;
+  late FakeFirebase firebase;
   late AppController app;
   final now = DateTime(2026, 12, 16, 14, 42);
   const other = IssueRef(103, 'Vzorová úloha s dlhším názvom na kontrolu', '');
@@ -59,6 +61,8 @@ void main() {
     await tester.runAsync(() async {
       db = memoryDb();
       redmine = FakeRedmine();
+      firebase = FakeFirebase();
+      await firebase.addUser('ja@example.com', 'heslo');
       redmine.issues.add({
         ...redmine.issues.first,
         'id': 103,
@@ -80,6 +84,7 @@ void main() {
         desktop: FakeDesktop(),
         now: () => now,
         httpClient: redmine.client,
+        firebaseHttp: firebase.client,
         verifyDelays: const [Duration.zero],
       );
       await app.init(timers: false);
@@ -166,6 +171,21 @@ void main() {
     await shot(tester, 'nastavenia');
     await go(tester, 'Pracovný fond');
     await shot(tester, 'fond');
+    await go(tester, 'Synchronizácia');
+    expect(find.text('Ako si pripraviť databázu'), findsOneWidget);
+    await shot(tester, 'synchronizacia');
+    await tester.enterText(find.byType(TextField).at(0), firebase.url);
+    await tester.enterText(find.byType(TextField).at(1), 'web-kluc');
+    await tester.enterText(find.byType(TextField).at(2), 'ja@example.com');
+    await tester.enterText(find.byType(TextField).at(3), 'zle');
+    await go(tester, 'Prihlásiť a zapnúť');
+    expect(find.textContaining('heslo nesedí'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).at(3), 'heslo');
+    await go(tester, 'Prihlásiť a zapnúť');
+    expect(find.text('ja@example.com'), findsOneWidget);
+    expect(app.devices, isNotNull);
+    expect(firebase.data['ja'], isNotEmpty);
+    await shot(tester, 'synchronizacia-zapnuta');
     await finish(tester);
   });
 

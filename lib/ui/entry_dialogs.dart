@@ -393,9 +393,8 @@ class _EntryDialogState extends State<EntryDialog> {
         ),
         Text(
           running
-              ? 'Časovač beží ďalej. Záznam je len v tomto počítači.'
-              : 'Zmena trvania posunie čas Do. Záznam je zatiaľ len v tomto '
-                    'počítači.',
+              ? 'Časovač beží ďalej. Záznam ešte nie je v Redmine.'
+              : 'Zmena trvania posunie čas Do. Záznam ešte nie je v Redmine.',
           style: TextStyle(fontSize: 14, color: context.c.muted),
         ),
       ],
@@ -424,7 +423,7 @@ Future<bool> confirmDelete(BuildContext context, int count) async =>
             ),
           ],
           children: const [
-            Text('Záznamy sú len v tomto počítači, nedajú sa obnoviť.'),
+            Text('Záznamy ešte nie sú v Redmine, nedajú sa obnoviť.'),
           ],
         ),
       ),

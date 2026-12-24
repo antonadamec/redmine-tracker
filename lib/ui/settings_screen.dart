@@ -11,8 +11,11 @@ import '../domain/models.dart';
 import '../redmine/redmine_client.dart';
 import '../services/app_controller.dart';
 import '../services/entry_service.dart';
+import 'sync_settings.dart';
 import 'theme.dart';
 import 'widgets.dart';
+
+enum _Tab { general, fund, sync }
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -21,19 +24,24 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  bool fund = false;
+  _Tab tab = _Tab.general;
 
   @override
   Widget build(BuildContext context) {
-    final columns = fund
-        ? const [
-            [_FundCard(), _HolidaysCard()],
-            [_AbsenceTypesCard(), _BalanceCard()],
-          ]
-        : const [
-            [_ConnectionCard(), _ThemeCard()],
-            [_IdleCard(), _WindowsCard()],
-          ];
+    final columns = switch (tab) {
+      _Tab.general => const [
+        [_ConnectionCard(), _ThemeCard()],
+        [_IdleCard(), _WindowsCard()],
+      ],
+      _Tab.fund => const [
+        [_FundCard(), _HolidaysCard()],
+        [_AbsenceTypesCard(), _BalanceCard()],
+      ],
+      _Tab.sync => const [
+        [SyncCard()],
+        [SyncGuideCard()],
+      ],
+    };
     return ListView(
       padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
       children: [
@@ -41,10 +49,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
           spacing: 20,
           children: [
             Text('Nastavenia', style: display(26)),
-            Segmented<bool>(
-              options: const {false: 'Všeobecné', true: 'Pracovný fond'},
-              value: fund,
-              onChanged: (v) => setState(() => fund = v),
+            Segmented<_Tab>(
+              options: const {
+                _Tab.general: 'Všeobecné',
+                _Tab.fund: 'Pracovný fond',
+                _Tab.sync: 'Synchronizácia',
+              },
+              value: tab,
+              onChanged: (v) => setState(() => tab = v),
             ),
           ],
         ),
