@@ -161,6 +161,8 @@ class WindowsDesktop implements Desktop {
 
   // ---- ikona v lište
 
+  bool get trayVisible => _tray?.isVisible() ?? false;
+
   @override
   void updateTray(TrayState state) {
     final old = _state;

@@ -35,8 +35,11 @@ jobs:
       - run: flutter test
       - name: Skutočná appka na Windows
         run: flutter test integration_test -d windows
+      # Ďalšie kroky idú aj po chybe skúšky, aby bolo naraz vidieť všetko.
       - run: flutter build windows --release
+        if: ${{ !cancelled() }}
       - name: Knižnice Visual C++ k appke
+        if: ${{ !cancelled() }}
         shell: pwsh
         run: |
           $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
@@ -45,6 +48,7 @@ jobs:
             Copy-Item "$($crt.FullName)\$f" build\windows\x64\runner\Release
           }
       - name: Inštalátor
+        if: ${{ !cancelled() }}
         shell: pwsh
         run: |
           choco install innosetup --no-progress -y
@@ -52,6 +56,7 @@ jobs:
           & $iscc.FullName "/DAppVersion=${{ steps.version.outputs.version }}" "/DSource=$pwd\build\windows\x64\runner\Release" installer\redmine_tracker.iss
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Skúšobná inštalácia a spustenie
+        if: ${{ !cancelled() }}
         shell: pwsh
         run: installer\check.ps1
       - uses: actions/upload-artifact@v7

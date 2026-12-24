@@ -28,7 +28,7 @@ void main() {
     final desktop = WindowsDesktop.instance!;
     final window = desktop.window;
     expect(window.titleBarStyle, TitleBarStyle.hidden);
-    expect(TrayManager.instance.getAll(), hasLength(1), reason: 'ikona');
+    expect(desktop.trayVisible, isTrue, reason: 'ikona v lište');
 
     // Skrytie zatvorením a návrat.
     window.show();
