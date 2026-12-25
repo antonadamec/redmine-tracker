@@ -5,10 +5,12 @@ namespace App\Models;
 use App\Enums\MembershipStatus;
 use App\Enums\Role;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 #[Fillable(['user_id', 'role', 'status'])]
+#[Hidden(['redmine_key'])]
 class Membership extends Model
 {
     protected static function booted(): void
@@ -20,7 +22,7 @@ class Membership extends Model
 
     protected function casts(): array
     {
-        return ['role' => Role::class, 'status' => MembershipStatus::class];
+        return ['role' => Role::class, 'status' => MembershipStatus::class, 'redmine_key' => 'encrypted'];
     }
 
     public function company(): BelongsTo
@@ -36,6 +38,11 @@ class Membership extends Model
     public function active(): bool
     {
         return $this->status === MembershipStatus::Active && $this->company->active;
+    }
+
+    public function pending(): bool
+    {
+        return $this->status === MembershipStatus::Pending && $this->company->active;
     }
 
     public function isAdmin(): bool

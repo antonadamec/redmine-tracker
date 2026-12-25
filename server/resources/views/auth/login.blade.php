@@ -5,6 +5,7 @@
             @csrf
             <x-field name="email" type="email" label="E-mail" autocomplete="username" autofocus/>
             <x-field name="password" type="password" label="Heslo" autocomplete="current-password"/>
+            <label class="check"><input type="checkbox" name="remember" value="1" @checked(old('remember'))> <span>Zostať prihlásený na tomto počítači</span></label>
             <button>Prihlásiť sa</button>
         </form>
         <p class="foot">

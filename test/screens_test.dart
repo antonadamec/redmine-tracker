@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:flutter/services.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -16,32 +15,6 @@ import 'helpers.dart';
 
 /// S `SCREENSHOTS=<priečinok>` uloží aj snímky obrazoviek s vymyslenými dátami.
 final shots = Platform.environment['SCREENSHOTS'];
-
-Future<void> loadFonts() async {
-  Future<void> load(String family, List<String> files) async {
-    final loader = FontLoader(family);
-    for (final f in files) {
-      loader.addFont(
-        File(f).readAsBytes().then((b) => ByteData.sublistView(b)),
-      );
-    }
-    await loader.load();
-  }
-
-  const dir = 'assets/fonts';
-  await load('Red Hat Text', [
-    for (final w in ['400Regular', '600SemiBold', '700Bold'])
-      '$dir/RedHatText_$w.ttf',
-  ]);
-  await load('Red Hat Display', ['$dir/RedHatDisplay_700Bold.ttf']);
-  final root = Platform.environment['FLUTTER_ROOT'];
-  final icons = File(
-    '$root/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf',
-  );
-  if (root != null && icons.existsSync()) {
-    await load('MaterialIcons', [icons.path]);
-  }
-}
 
 void main() {
   late AppDatabase db;

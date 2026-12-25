@@ -16,21 +16,27 @@ import 'company_admin.dart';
 import 'entry_dialogs.dart';
 import 'issue_link.dart';
 import 'masks.dart';
+import 'server_ui.dart';
 import 'sync_settings.dart';
 import 'theme.dart';
 import 'time_fields.dart';
 import 'widgets.dart';
 
-enum _Tab { general, fund, sync, company }
+enum SettingsTab { general, fund, sync, server, company }
 
 class SettingsScreen extends StatefulWidget {
-  const SettingsScreen({super.key});
+  const SettingsScreen({super.key, this.tab});
+
+  /// Ktorá karta sa má otvoriť.
+  final SettingsTab? tab;
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  late _Tab tab = AppScope.read(context).invited ? _Tab.sync : _Tab.general;
+  late SettingsTab tab =
+      widget.tab ??
+      (AppScope.read(context).invited ? SettingsTab.sync : SettingsTab.general);
 
   @override
   Widget build(BuildContext context) {
@@ -38,21 +44,35 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final browser = app.desktop.isBrowser;
     // Firma sa spravuje na webe, na Windows netreba.
     final admin = browser && app.isAdmin;
-    if (!admin && tab == _Tab.company) tab = _Tab.sync;
+    final private = app.workplace == null;
+    // Samostatný web sa na cudzí server neprihlasuje, ten má vlastný tracker.
+    final server = WorkspacesScope.of(context) != null && !(browser && private);
+    if (!admin && tab == SettingsTab.company) tab = SettingsTab.sync;
     final columns = switch (tab) {
-      _Tab.general => [
-        const [_ConnectionCard(), _ActivityCard(), _ThemeCard()],
+      SettingsTab.general => [
+        [
+          if (private)
+            const _ConnectionCard()
+          else
+            const _Section('Pripojenie', [CompanyRedmine()]),
+          const _ActivityCard(),
+          const _ThemeCard(),
+        ],
         [const _IdleCard(), if (!browser) const _WindowsCard()],
       ],
-      _Tab.fund => const [
+      SettingsTab.fund => const [
         [_FundCard(), _HolidaysCard()],
         [_AbsenceTypesCard(), _BalanceCard()],
       ],
-      _Tab.sync => const [
+      SettingsTab.sync => const [
         [SyncCard()],
         [SyncGuideCard()],
       ],
-      _Tab.company => const [
+      SettingsTab.server => const [
+        [CompaniesCard()],
+        [ServerCard()],
+      ],
+      SettingsTab.company => const [
         [CompanyCard(), InvitationCard()],
         [MembersCard()],
       ],
@@ -64,12 +84,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
           spacing: 20,
           children: [
             Text('Nastavenia', style: display(26)),
-            Segmented<_Tab>(
+            Segmented<SettingsTab>(
               options: {
-                _Tab.general: 'Všeobecné',
-                _Tab.fund: 'Pracovný fond',
-                _Tab.sync: 'Synchronizácia',
-                if (admin) _Tab.company: 'Správa firmy',
+                SettingsTab.general: 'Všeobecné',
+                SettingsTab.fund: 'Pracovný fond',
+                if (private) SettingsTab.sync: 'Synchronizácia',
+                if (server)
+                  SettingsTab.server: private ? 'Firemný server' : 'Firma',
+                if (admin) SettingsTab.company: 'Správa firmy',
               },
               value: tab,
               onChanged: (v) => setState(() => tab = v),

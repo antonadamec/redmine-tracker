@@ -24,6 +24,7 @@ class PasswordLinkController
             return redirect()->route('password.edit', $token);
         }
         $link->user->update(['password' => $data['password']]);
+        $link->user->devices()->delete();
 
         // Prihlásenie ide bežnou cestou, aby sa neobišlo dvojfázové overenie.
         return redirect()->route('login')->with('status', 'Heslo je nastavené, môžete sa prihlásiť.');

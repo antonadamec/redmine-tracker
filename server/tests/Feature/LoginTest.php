@@ -45,7 +45,7 @@ class LoginTest extends TestCase
         $this->login('zle-heslo-zle')->assertSessionHasErrors('email');
         $this->assertGuest();
         $this->login()->assertRedirect('/');
-        $this->get('/')->assertOk()->assertSee('Prvá');
+        $this->get('/firmy')->assertOk()->assertSee('Prvá');
         $this->post('/odhlasenie');
         $this->assertGuest();
     }
@@ -144,7 +144,7 @@ class LoginTest extends TestCase
         $new = ['password' => 'ine-dlhe-heslo', 'password_confirmation' => 'ine-dlhe-heslo'];
         $this->put('/konto/heslo', ['current_password' => 'zle'] + $new)->assertSessionHasErrorsIn('password', 'current_password');
         $this->put('/konto/heslo', ['current_password' => self::PASSWORD] + $new)->assertSessionHasNoErrors();
-        $this->get('/')->assertOk();
+        $this->get('/firmy')->assertOk();
         $this->post('/odhlasenie');
         $this->login('ine-dlhe-heslo')->assertRedirect('/');
     }

@@ -10,7 +10,7 @@ import '../domain/models.dart';
 ///
 /// Porovnáva sa so stavom z poslednej synchronizácie (`shared_values`), preto
 /// zmeny netreba nikde zaznamenávať. Zariadenie, ktoré sa pripája prvýkrát,
-/// preberie to, čo už vo Firebase je, a pridá len to, čo tam chýba. Keď sa
+/// preberie to, čo už v úložisku je, a pridá len to, čo tam chýba. Keď sa
 /// to isté zmení na dvoch miestach, platí zmena odoslaná neskôr a úprava
 /// vyhrá nad zmazaním.
 ///
@@ -50,7 +50,7 @@ class SharedSettings {
   /// Začne odznova, s inou databázou alebo používateľom.
   Future<void> forget() => _db.delete(_db.sharedValues).go();
 
-  /// Uzly na zápis do Firebase. Názov úlohy ide mimo hodnoty: z Redmine sa
+  /// Uzly na zápis do úložiska. Názov úlohy ide mimo hodnoty: z Redmine sa
   /// obnovuje na každom zariadení sám a nemá sa kvôli nemu nič prepisovať.
   Future<Map<String, Object?>> nodes(Map<String, String?> values) async {
     final issues = {
@@ -79,7 +79,7 @@ class SharedSettings {
       ? value['issue'] as int
       : null;
 
-  /// Prevezme stav z Firebase. Vráti true, ak sa tu niečo zmenilo.
+  /// Prevezme stav z úložiska. Vráti true, ak sa tu niečo zmenilo.
   Future<bool> merge(Object? json) => _db.transaction(() async {
     final remote = <String, String?>{
       if (json is Map)

@@ -4,7 +4,7 @@
 <div class="field">
     <label for="{{ $id }}">{{ $label }}</label>
     <input id="{{ $id }}" name="{{ $name }}" type="{{ $type }}"
-        @if($type !== 'password') value="{{ old($name, $value) }}" @endif
+        @if(! in_array($type, ['password', 'file'], true)) value="{{ old($name, $value) }}" @endif
         @if($error || $hint) aria-describedby="{{ $id }}-help" @endif
         @if($error) aria-invalid="true" @endif
         {{ $attributes->merge(['required' => true, 'maxlength' => $type === 'password' ? 200 : 255]) }}>

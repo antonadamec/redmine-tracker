@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:redmine_tracker/data/database.dart';
 import 'package:redmine_tracker/domain/models.dart';
 import 'package:redmine_tracker/firebase/firebase_client.dart';
+import 'package:redmine_tracker/firebase/firebase_store.dart';
 import 'package:redmine_tracker/redmine/redmine_client.dart';
 import 'package:redmine_tracker/services/device_sync.dart';
 import 'package:redmine_tracker/services/entry_service.dart';
@@ -33,7 +34,13 @@ class Device {
       ) {
     timer = TimerService(db, now: clock, lastInput: () => lastInput ?? clock());
     entries = EntryService(db, now: clock);
-    sync = DeviceSync(db, timer, client, deviceId: name, deviceName: name);
+    sync = DeviceSync(
+      db,
+      timer,
+      FirebaseStore(client),
+      deviceId: name,
+      deviceName: name,
+    );
     submitter = SubmitService(
       db,
       SyncService(db, now: clock),

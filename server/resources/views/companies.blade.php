@@ -15,7 +15,6 @@
             @endforeach
         </ul>
     @endif
-    <p class="muted">Meranie času na webe a prihlásenie z appky pre Windows pribudnú v ďalšej verzii servera.</p>
     <div class="columns">
         <section class="card">
             <h2>Pripojiť sa k firme</h2>

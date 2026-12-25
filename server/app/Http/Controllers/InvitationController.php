@@ -46,6 +46,6 @@ class InvitationController
             $request->session()->regenerate();
         }
 
-        return redirect()->route('home')->with('status', "Firma {$invitation->company->name} pribudla medzi vaše firmy.");
+        return redirect()->route('companies')->with('status', "Firma {$invitation->company->name} pribudla medzi vaše firmy.");
     }
 }

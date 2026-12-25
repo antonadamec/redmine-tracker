@@ -8,6 +8,19 @@
             <button>Uložiť</button>
         </form>
     </section>
+    <section class="card">
+        <h2>Redmine vo vnútornej sieti</h2>
+        <p>Firma si nastaví ľubovoľnú verejnú adresu. Adresy, ktoré vedú do vnútornej siete tohto servera, musíte povoliť vy.</p>
+        <form method="post" action="{{ route('admin.server.redmine') }}">
+            @csrf @method('put')
+            <div class="field">
+                <label for="internal">Povolené adresy, každá na svojom riadku</label>
+                <textarea id="internal" name="internal" rows="3" maxlength="5000" spellcheck="false" placeholder="http://redmine.firma.local">{{ old('internal', implode("\n", $internal)) }}</textarea>
+                @error('internal')<p class="help error">{{ $message }}</p>@enderror
+            </div>
+            <button>Uložiť adresy</button>
+        </form>
+    </section>
     <h2>Firmy</h2>
     <p class="muted">Dovnútra firmy vidia len jej správcovia.</p>
     <ul class="list card">

@@ -37,6 +37,11 @@ class User extends Authenticatable
         return $this->hasMany(Membership::class);
     }
 
+    public function devices(): HasMany
+    {
+        return $this->hasMany(Device::class);
+    }
+
     public function hasTwoFactor(): bool
     {
         return $this->two_factor_confirmed_at !== null;

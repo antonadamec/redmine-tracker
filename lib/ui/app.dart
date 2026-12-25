@@ -4,16 +4,48 @@ import '../domain/format.dart';
 import '../export/report.dart';
 import '../services/app_controller.dart';
 import '../services/issue_search.dart';
+import '../server/workspaces.dart';
 import '../services/timer_service.dart';
 import 'export_screen.dart';
 import 'issue_link.dart';
 import 'overview_screen.dart';
+import 'server_ui.dart';
 import 'settings_screen.dart';
 import 'tape.dart';
 import 'tasks_screen.dart';
 import 'theme.dart';
 import 'timer_band.dart';
 import 'widgets.dart';
+
+/// Appka s firmami. Po prepnutí sa obrazovky postavia odznova, aby v nich
+/// neostalo nič z predošlej firmy.
+class WorkspacesApp extends StatelessWidget {
+  const WorkspacesApp({
+    super.key,
+    required this.workspaces,
+    this.windowButtons,
+    this.dragArea,
+  });
+  final Workspaces workspaces;
+  final Widget? windowButtons;
+  final Widget Function(Widget child)? dragArea;
+
+  @override
+  Widget build(BuildContext context) => WorkspacesScope(
+    workspaces: workspaces,
+    child: Builder(
+      builder: (context) {
+        final app = WorkspacesScope.of(context)!.app;
+        return RedmineTrackerApp(
+          key: ObjectKey(app),
+          app: app,
+          windowButtons: windowButtons,
+          dragArea: dragArea,
+        );
+      },
+    ),
+  );
+}
 
 class RedmineTrackerApp extends StatelessWidget {
   const RedmineTrackerApp({
@@ -137,6 +169,7 @@ class _TitleBar extends StatelessWidget {
               const SizedBox(width: 16),
               const IgnorePointer(child: AppName()),
               const SizedBox(width: 20),
+              if (navigation != null) const WorkspaceSwitch(),
               ?navigation,
             ],
           ),
@@ -160,17 +193,22 @@ class _ShellState extends State<Shell> {
   late final search = IssueSearch(app);
   final exportFilter = ExportFilter();
   late Screen screen =
-      !app.invited && (app.connected || app.settings.url.isNotEmpty)
+      app.workplace != null ||
+          !app.invited && (app.connected || app.settings.url.isNotEmpty)
       ? Screen.tasks
       : Screen.settings;
   bool _idleOpen = false;
+  SettingsTab? _settingsTab;
 
   @override
   void initState() {
     super.initState();
     app.notice.addListener(_showNotice);
     app.timer.addListener(_checkIdle);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _checkIdle());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _checkIdle();
+      _askKey();
+    });
   }
 
   @override
@@ -203,6 +241,17 @@ class _ShellState extends State<Shell> {
       );
   }
 
+  /// Firma má Redmine, ale jej človek ešte nezadal svoj kľúč.
+  void _askKey() {
+    if (!mounted ||
+        app.workplace == null ||
+        app.hasApiKey ||
+        app.settings.url.isEmpty) {
+      return;
+    }
+    openDialog<void>(context, const RedmineKeyDialog());
+  }
+
   Future<void> _checkIdle() async {
     if (_idleOpen || app.timer.idle?.returnedAt == null || !mounted) return;
     _idleOpen = true;
@@ -232,7 +281,10 @@ class _ShellState extends State<Shell> {
           Semantics(
             selected: s == screen,
             child: TextButton(
-              onPressed: () => setState(() => screen = s),
+              onPressed: () => setState(() {
+                screen = s;
+                _settingsTab = null;
+              }),
               style: TextButton.styleFrom(
                 minimumSize: const Size(0, 34),
                 padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -258,6 +310,12 @@ class _ShellState extends State<Shell> {
         children: [
           _TitleBar(dragArea: widget.dragArea, navigation: navigation),
           const TimerBand(),
+          SignedOutBox(
+            onSignIn: () => setState(() {
+              _settingsTab = SettingsTab.server;
+              screen = Screen.settings;
+            }),
+          ),
           if (app.syncError != null)
             Padding(
               padding: const EdgeInsets.fromLTRB(24, 12, 24, 0),
@@ -279,7 +337,10 @@ class _ShellState extends State<Shell> {
               ),
               Screen.overview => const OverviewScreen(),
               Screen.export => ExportScreen(filter: exportFilter),
-              Screen.settings => const SettingsScreen(),
+              Screen.settings => SettingsScreen(
+                key: ValueKey(_settingsTab),
+                tab: _settingsTab,
+              ),
             },
           ),
         ],

@@ -94,6 +94,12 @@ class WindowsDesktop implements Desktop {
   @override
   Uri? get webAddress => null;
   @override
+  Uri? get server => null;
+  @override
+  Map<String, String> get sessionHeaders => const {};
+  @override
+  void leave(String path) {}
+  @override
   String? get invitation => null;
   @override
   Future<String?> explainUnreachable(Uri redmine) async => null;

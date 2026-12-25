@@ -297,7 +297,14 @@ class _TasksScreenState extends State<TasksScreen> {
           children: [
             Text('Pripojte appku na Redmine', style: display(20)),
             Text(
-              'Zadajte adresu a svoj API kľúč. Potom tu uvidíte svoje úlohy.',
+              app.workplace == null
+                  ? 'Zadajte adresu a svoj API kľúč. Potom tu uvidíte svoje '
+                        'úlohy.'
+                  : app.settings.url.isEmpty
+                  ? 'Správca firmy ešte nenastavil adresu Redmine. Čas môžete '
+                        'merať už teraz a úlohu doplniť neskôr.'
+                  : 'Zadajte svoj API kľúč. Potom tu uvidíte svoje úlohy. Čas '
+                        'môžete merať už teraz a úlohu doplniť neskôr.',
               style: TextStyle(color: c.muted),
             ),
             AppButton(

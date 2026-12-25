@@ -113,8 +113,10 @@ sa k údajom v databáze dostane.
 
 ## Firemný server
 
-V priečinku [server](server/README.md) vzniká vlastný server pre firmy: Laravel, MySQL,
-Docker Compose, kontá, viac firiem a administrácia. Appka sa naň zatiaľ nepripája.
+V priečinku [server](server/README.md) je vlastný server pre firmy: kontá, viac firiem,
+administrácia, tracker na webe a synchronizácia. Appka pre Windows sa naň prihlási
+v Nastaveniach na záložke Firemný server a prepína firmy v hornej lište. Netreba k nemu Firebase ani
+CORS. Bez servera funguje appka ako doteraz.
 
 ## Synchronizácia medzi počítačmi
 
@@ -193,6 +195,7 @@ lib/data        databáza (drift, SQLite)
 lib/export      výkaz za mesiac a jeho zápis do PDF, Excelu a CSV
 lib/firebase    klient Firebase cez REST a pravidlá databázy
 lib/redmine     klient Redmine REST API
+lib/server      klient firemného servera, konto a prepínanie firiem
 lib/services    časovač, záznamy, odosielanie, načítanie z Redmine, synchronizácia, stav appky
 lib/platform    rozhranie Desktop, jeho implementácia pre Windows a pre prehliadač
 lib/start       spustenie na Windows a na webe

@@ -228,64 +228,7 @@ class AppDatabase extends _$AppDatabase {
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
-    onCreate: (m) async {
-      await m.createAll();
-      // Naraz môže bežať len jeden časovač.
-      await customStatement(
-        'CREATE UNIQUE INDEX one_running_timer ON time_entries '
-        '((end_at IS NULL)) WHERE end_at IS NULL',
-      );
-      // Zámok po odoslaní drží priamo databáza, nielen obrazovky.
-      for (final op in ['UPDATE', 'DELETE']) {
-        await customStatement(
-          'CREATE TRIGGER sent_entry_${op.toLowerCase()} '
-          'BEFORE $op ON time_entries '
-          "WHEN OLD.status = 'sent' "
-          "BEGIN SELECT RAISE(ABORT, 'Odoslaný záznam je uzamknutý'); END",
-        );
-      }
-      for (final (op, row) in [
-        ('INSERT', 'NEW'),
-        ('UPDATE', 'NEW'),
-        ('DELETE', 'OLD'),
-      ]) {
-        await customStatement(
-          'CREATE TRIGGER entry_change_${op.toLowerCase()} '
-          'AFTER $op ON time_entries BEGIN '
-          'INSERT OR REPLACE INTO entry_changes (uid, changed_at, deleted) '
-          "VALUES ($row.uid, CAST((julianday('now') - 2440587.5) * 86400000 "
-          "AS INTEGER), ${op == 'DELETE' ? 1 : 0}); END",
-        );
-      }
-      await into(fundVersions).insert(
-        FundVersionsCompanion.insert(
-          validFrom: DateTime.utc(2000),
-          mon: 480,
-          tue: 480,
-          wed: 480,
-          thu: 480,
-          fri: 480,
-          sat: 0,
-          sun: 0,
-        ),
-      );
-      for (final (i, (name, effect)) in const [
-        ('Dovolenka', AbsenceEffect.worked),
-        ('Lekár', AbsenceEffect.worked),
-        ('Sprevádzanie k lekárovi', AbsenceEffect.worked),
-        ('PN a OČR', AbsenceEffect.reducesFund),
-        ('Neplatené voľno', AbsenceEffect.reducesFund),
-        ('Náhradné voľno za nadčas', AbsenceEffect.fromBalance),
-      ].indexed) {
-        await into(absenceTypes).insert(
-          AbsenceTypesCompanion.insert(
-            uid: Value('${i + 1}'),
-            name: name,
-            effect: effect,
-          ),
-        );
-      }
-    },
+    onCreate: _create,
     onUpgrade: (m, from, _) async {
       if (from < 2) {
         await m.createTable(syncBases);
@@ -324,6 +267,86 @@ class AppDatabase extends _$AppDatabase {
       await customStatement('PRAGMA journal_mode = WAL');
     },
   );
+
+  Future<void> _create(Migrator m) async {
+    await m.createAll();
+    // Naraz môže bežať len jeden časovač.
+    await customStatement(
+      'CREATE UNIQUE INDEX one_running_timer ON time_entries '
+      '((end_at IS NULL)) WHERE end_at IS NULL',
+    );
+    // Zámok po odoslaní drží priamo databáza, nielen obrazovky.
+    for (final op in ['UPDATE', 'DELETE']) {
+      await customStatement(
+        'CREATE TRIGGER sent_entry_${op.toLowerCase()} '
+        'BEFORE $op ON time_entries '
+        "WHEN OLD.status = 'sent' "
+        "BEGIN SELECT RAISE(ABORT, 'Odoslaný záznam je uzamknutý'); END",
+      );
+    }
+    for (final (op, row) in [
+      ('INSERT', 'NEW'),
+      ('UPDATE', 'NEW'),
+      ('DELETE', 'OLD'),
+    ]) {
+      await customStatement(
+        'CREATE TRIGGER entry_change_${op.toLowerCase()} '
+        'AFTER $op ON time_entries BEGIN '
+        'INSERT OR REPLACE INTO entry_changes (uid, changed_at, deleted) '
+        "VALUES ($row.uid, CAST((julianday('now') - 2440587.5) * 86400000 "
+        "AS INTEGER), ${op == 'DELETE' ? 1 : 0}); END",
+      );
+    }
+    await into(fundVersions).insert(
+      FundVersionsCompanion.insert(
+        validFrom: DateTime.utc(2000),
+        mon: 480,
+        tue: 480,
+        wed: 480,
+        thu: 480,
+        fri: 480,
+        sat: 0,
+        sun: 0,
+      ),
+    );
+    for (final (i, (name, effect)) in const [
+      ('Dovolenka', AbsenceEffect.worked),
+      ('Lekár', AbsenceEffect.worked),
+      ('Sprevádzanie k lekárovi', AbsenceEffect.worked),
+      ('PN a OČR', AbsenceEffect.reducesFund),
+      ('Neplatené voľno', AbsenceEffect.reducesFund),
+      ('Náhradné voľno za nadčas', AbsenceEffect.fromBalance),
+    ].indexed) {
+      await into(absenceTypes).insert(
+        AbsenceTypesCompanion.insert(
+          uid: Value('${i + 1}'),
+          name: name,
+          effect: effect,
+        ),
+      );
+    }
+  }
+
+  /// Zmaže všetko a začne ako nová databáza. Pri odhlásení z firemného
+  /// servera, údaje ostávajú na ňom.
+  Future<void> erase() async {
+    // Mimo transakcie, v nej tieto nastavenia neplatia.
+    await customStatement('PRAGMA foreign_keys = OFF');
+    await customStatement('PRAGMA secure_delete = ON');
+    await transaction(() async {
+      final tables = await customSelect(
+        "SELECT name FROM sqlite_master WHERE type = 'table' "
+        "AND name NOT LIKE 'sqlite_%'",
+      ).get();
+      for (final t in tables) {
+        await customStatement('DROP TABLE "${t.read<String>('name')}"');
+      }
+      await _create(createMigrator());
+    });
+    await customStatement('VACUUM');
+    await customStatement('PRAGMA foreign_keys = ON');
+    notifyUpdates({for (final t in allTables) TableUpdate.onTable(t)});
+  }
 
   Future<String?> pref(String key) async => (await (select(
     prefs,

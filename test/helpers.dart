@@ -1,15 +1,43 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
+import 'dart:io';
 
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:redmine_tracker/data/database.dart';
 import 'package:redmine_tracker/domain/models.dart';
 import 'package:redmine_tracker/platform/desktop.dart';
 import 'package:redmine_tracker/services/timer_service.dart';
+
+/// Bez skutočných písiem by texty v testoch obrazoviek mali iné rozmery.
+Future<void> loadFonts() async {
+  Future<void> load(String family, List<String> files) async {
+    final loader = FontLoader(family);
+    for (final f in files) {
+      loader.addFont(
+        File(f).readAsBytes().then((b) => ByteData.sublistView(b)),
+      );
+    }
+    await loader.load();
+  }
+
+  const dir = 'assets/fonts';
+  await load('Red Hat Text', [
+    for (final w in ['400Regular', '600SemiBold', '700Bold'])
+      '$dir/RedHatText_$w.ttf',
+  ]);
+  await load('Red Hat Display', ['$dir/RedHatDisplay_700Bold.ttf']);
+  final root = Platform.environment['FLUTTER_ROOT'];
+  final icons = File(
+    '$root/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf',
+  );
+  if (root != null && icons.existsSync()) {
+    await load('MaterialIcons', [icons.path]);
+  }
+}
 
 AppDatabase memoryDb() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
@@ -31,7 +59,14 @@ class FakeDesktop implements Desktop {
   String? unreachable;
   @override
   Future<String?> explainUnreachable(Uri redmine) async => unreachable;
-  String? apiKey, firebaseToken, opened;
+  @override
+  Uri? server;
+  @override
+  Map<String, String> sessionHeaders = const {};
+  String? left;
+  @override
+  void leave(String path) => left = path;
+  String? apiKey, firebaseToken, serverToken, opened;
   DateTime? input;
   void Function(SessionEvent)? session;
   void Function()? hotkey;
@@ -41,11 +76,18 @@ class FakeDesktop implements Desktop {
   @override
   DateTime lastInput(DateTime now) => input ?? now;
   @override
-  Future<String?> readSecret(Secret secret) async =>
-      secret == Secret.redmineKey ? apiKey : firebaseToken;
+  Future<String?> readSecret(Secret secret) async => switch (secret) {
+    Secret.redmineKey => apiKey,
+    Secret.firebaseToken => firebaseToken,
+    Secret.serverToken => serverToken,
+  };
   @override
   Future<void> writeSecret(Secret secret, String? value) async =>
-      secret == Secret.redmineKey ? apiKey = value : firebaseToken = value;
+      switch (secret) {
+        Secret.redmineKey => apiKey = value,
+        Secret.firebaseToken => firebaseToken = value,
+        Secret.serverToken => serverToken = value,
+      };
   @override
   void openUrl(String url) => opened = url;
 

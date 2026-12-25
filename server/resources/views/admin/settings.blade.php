@@ -20,4 +20,31 @@
             </details>
         </section>
     </div>
+    <section class="card" id="firebase">
+        <h2>Okamžité zmeny cez Firebase</h2>
+        @if($company->firebase)
+            <p>Firma používa databázu <strong>{{ $company->firebase['url'] }}</strong>.</p>
+            <p class="muted">Ide cez ňu len oznam, že sa niečo zmenilo. Záznamy a kľúče ostávajú na serveri.</p>
+            <form method="post" action="{{ route('admin.firebase', $company) }}">@csrf @method('delete')<button class="secondary">Odpojiť Firebase</button></form>
+        @else
+            <p>Nie je potrebný. Zmeny medzi zariadeniami oznamuje priamo tento server. Firebase použite, ak vaša sieť dlhé spojenia so serverom prerušuje.</p>
+            <details @if($errors->firebase->any()) open @endif>
+                <summary>Pripojiť Firebase</summary>
+                <ol>
+                    <li>V <a href="https://console.firebase.google.com/" target="_blank" rel="noopener">konzole Firebase</a> otvorte projekt firmy, alebo založte nový.</li>
+                    <li>V časti Realtime Database vytvorte databázu a na karte Rules vložte tieto pravidlá:<pre>{{ $rules }}</pre></li>
+                    <li>V časti Authentication stlačte Get started. Účty zakladať netreba.</li>
+                    <li>V nastaveniach projektu na karte General pridajte webovú appku a skopírujte apiKey.</li>
+                    <li>Na karte Service accounts stlačte Generate new private key a stiahnutý súbor vyberte nižšie.</li>
+                </ol>
+                <form method="post" action="{{ route('admin.firebase', $company) }}" enctype="multipart/form-data">
+                    @csrf @method('put')
+                    <x-field bag="firebase" name="url" label="Adresa databázy" maxlength="500" placeholder="https://….firebasedatabase.app" autocomplete="off"/>
+                    <x-field bag="firebase" name="api_key" label="Web API kľúč (apiKey)" maxlength="200" autocomplete="off"/>
+                    <x-field bag="firebase" name="account" type="file" label="Súbor servisného konta" accept=".json,application/json" hint="Uloží sa na serveri zašifrovaný."/>
+                    <button>Vyskúšať a pripojiť</button>
+                </form>
+            </details>
+        @endif
+    </section>
 </x-admin>

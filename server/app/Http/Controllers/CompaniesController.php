@@ -18,7 +18,7 @@ class CompaniesController
 
     public function index(Request $request): View
     {
-        return view('home', [
+        return view('companies', [
             'memberships' => $request->user()->memberships()->with('company')->get()
                 ->sortBy('company.name'),
         ]);
@@ -42,7 +42,7 @@ class CompaniesController
         }
         $membership = self::request($company, $request->user());
 
-        return redirect()->route('home')->with('status', $membership->wasRecentlyCreated
+        return redirect()->route('companies')->with('status', $membership->wasRecentlyCreated
             ? "Žiadosť o pripojenie k firme {$company->name} čaká na jej správcu."
             : "Vo firme {$company->name} už ste, stav: {$membership->status->label()}.");
     }

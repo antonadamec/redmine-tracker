@@ -6,6 +6,7 @@
     "require": {
         "php": "^8.3",
         "bacon/bacon-qr-code": "^3.1",
+        "firebase/php-jwt": "^7.3",
         "laravel/framework": "^13.17",
         "pragmarx/google2fa": "^9.1"
     },
