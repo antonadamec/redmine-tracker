@@ -111,6 +111,11 @@ stačí otvoriť adresu webu.
 Appka neukazuje čas kolegov nikomu, ani správcovi. Kto má prístup do konzoly Firebase,
 sa k údajom v databáze dostane.
 
+## Firemný server
+
+V priečinku [server](server/README.md) vzniká vlastný server pre firmy: Laravel, MySQL,
+Docker Compose, kontá, viac firiem a administrácia. Appka sa naň zatiaľ nepripája.
+
 ## Synchronizácia medzi počítačmi
 
 Predvolene je vypnutá a všetko ostáva v počítači. Zapína sa v Nastaveniach na záložke
@@ -162,7 +167,7 @@ dart run tool/web/build.dart      # web do build\web, stiahne aj SQLite pre preh
 Inštalátor (treba [Inno Setup](https://jrsoftware.org/isinfo.php)):
 
 ```sh
-iscc /DAppVersion=0.5.0 /DSource=%CD%\build\windows\x64\runner\Release installer\redmine_tracker.iss
+iscc /DAppVersion=0.6.0 /DSource=%CD%\build\windows\x64\runner\Release installer\redmine_tracker.iss
 ```
 
 Po zmene tabuliek v `lib/data/database.dart` spustite `dart run build_runner build`.
@@ -194,6 +199,7 @@ lib/start       spustenie na Windows a na webe
 lib/ui          obrazovky a dialógy
 windows/runner  okno, udalosti zamknutia a uspania
 installer       inštalátor a jeho skúška
+server          firemný server (Laravel)
 ```
 
 ### Dátový model

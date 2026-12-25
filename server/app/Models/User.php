@@ -1,0 +1,71 @@
+<?php
+
+namespace App\Models;
+
+use App\Enums\MembershipStatus;
+use App\Enums\Role;
+use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Hidden;
+use Illuminate\Database\Eloquent\Casts\Attribute;
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Foundation\Auth\User as Authenticatable;
+
+/** Konto človeka. K údajom firmy sa dostane len cez členstvo v nej. */
+#[Fillable(['name', 'email', 'password'])]
+#[Hidden(['password', 'remember_token', 'two_factor_secret', 'recovery_codes'])]
+class User extends Authenticatable
+{
+    protected function casts(): array
+    {
+        return [
+            'password' => 'hashed',
+            'server_admin' => 'boolean',
+            'two_factor_secret' => 'encrypted',
+            'two_factor_confirmed_at' => 'datetime',
+            'recovery_codes' => 'array',
+        ];
+    }
+
+    protected function email(): Attribute
+    {
+        return Attribute::set(fn (string $value) => mb_strtolower(trim($value)));
+    }
+
+    public function memberships(): HasMany
+    {
+        return $this->hasMany(Membership::class);
+    }
+
+    public function hasTwoFactor(): bool
+    {
+        return $this->two_factor_confirmed_at !== null;
+    }
+
+    public function administers(Company $company): bool
+    {
+        return $this->administeredCompanies()->contains($company);
+    }
+
+    /** @return Collection<int, Company> */
+    public function administeredCompanies(): Collection
+    {
+        return Company::where('active', true)
+            ->whereHas('memberships', fn ($query) => $query->where([
+                'user_id' => $this->id,
+                'role' => Role::Admin,
+                'status' => MembershipStatus::Active,
+            ]))
+            ->orderBy('name')->get();
+    }
+
+    /**
+     * Smie správca firmy obnoviť prihlásenie tohto konta? Len ak konto patrí
+     * iba do nej, inak by sa ním dostal do cudzej firmy.
+     */
+    public function belongsOnlyTo(Company $company): bool
+    {
+        return ! $this->server_admin
+            && $this->memberships()->where('company_id', '!=', $company->id)->doesntExist();
+    }
+}

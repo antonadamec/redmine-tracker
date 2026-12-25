@@ -1,0 +1,97 @@
+<?php
+
+use App\Http\Controllers\AccountController;
+use App\Http\Controllers\Admin\CompanyController;
+use App\Http\Controllers\Admin\MemberController;
+use App\Http\Controllers\Admin\ServerController;
+use App\Http\Controllers\CompaniesController;
+use App\Http\Controllers\InstallController;
+use App\Http\Controllers\InvitationController;
+use App\Http\Controllers\LoginController;
+use App\Http\Controllers\PasswordLinkController;
+use App\Http\Controllers\RegisterController;
+use App\Http\Controllers\TwoFactorController;
+use Illuminate\Support\Facades\Route;
+
+Route::controller(InstallController::class)->prefix('instalacia')->name('install.')->group(function () {
+    Route::get('/', 'code')->name('code');
+    Route::post('/', 'redeem')->middleware('throttle:code');
+    Route::get('spravca', 'admin')->name('admin');
+    Route::post('spravca', 'complete');
+});
+
+Route::middleware('guest')->group(function () {
+    Route::controller(LoginController::class)->prefix('prihlasenie')->group(function () {
+        Route::get('/', 'show')->name('login');
+        Route::post('/', 'login')->middleware('throttle:login');
+        Route::get('overenie', 'challenge')->name('login.challenge');
+        Route::post('overenie', 'verify')->middleware('throttle:two-factor');
+    });
+    Route::controller(RegisterController::class)->prefix('registracia')->group(function () {
+        Route::get('/', 'show')->name('register');
+        Route::post('/', 'store')->middleware('throttle:account');
+    });
+});
+
+Route::controller(InvitationController::class)->prefix('pozvanka/{token}')->group(function () {
+    Route::get('/', 'show')->name('invitation');
+    Route::get('prihlasenie', 'login')->name('invitation.login');
+    Route::post('/', 'accept')->middleware('throttle:account');
+});
+
+Route::controller(PasswordLinkController::class)->prefix('heslo/{token}')->group(function () {
+    Route::get('/', 'edit')->name('password.edit');
+    Route::post('/', 'update')->middleware('throttle:account');
+});
+
+Route::middleware('auth')->group(function () {
+    Route::post('odhlasenie', [LoginController::class, 'logout'])->name('logout');
+
+    // Sem príde tracker prihláseného používateľa.
+    Route::controller(CompaniesController::class)->group(function () {
+        Route::get('/', 'index')->name('home');
+        Route::post('firmy', 'store')->middleware(['can:found', 'throttle:account'])->name('companies.store');
+        Route::post('firmy/pripojit', 'join')->middleware('throttle:code')->name('companies.join');
+    });
+
+    Route::prefix('konto')->group(function () {
+        Route::controller(AccountController::class)->group(function () {
+            Route::get('/', 'edit')->name('account');
+            Route::put('/', 'update');
+            Route::put('heslo', 'password')->middleware('throttle:account')->name('account.password');
+        });
+        Route::controller(TwoFactorController::class)->prefix('overenie')->group(function () {
+            Route::post('/', 'prepare')->middleware('throttle:account')->name('account.two-factor');
+            Route::put('/', 'confirm')->middleware('throttle:two-factor');
+            Route::delete('/', 'disable')->middleware('throttle:account');
+        });
+    });
+
+    Route::prefix('admin')->name('admin.')->group(function () {
+        Route::get('/', [CompanyController::class, 'home'])->name('home');
+
+        Route::middleware('can:server')->controller(ServerController::class)->prefix('server')->group(function () {
+            Route::get('/', 'edit')->name('server');
+            Route::put('/', 'update');
+            Route::put('firmy/{company}', 'access')->name('server.company');
+        });
+
+        Route::prefix('firmy/{company}')->middleware('can:company,company')->scopeBindings()->group(function () {
+            Route::controller(CompanyController::class)->group(function () {
+                Route::get('nastavenia', 'edit')->name('settings');
+                Route::put('nastavenia', 'update');
+                Route::post('kluc', 'rotateKey')->name('key');
+            });
+            Route::controller(MemberController::class)->group(function () {
+                Route::get('zamestnanci', 'index')->name('members');
+                Route::post('pozvanky', 'invite')->name('invitations');
+                Route::delete('pozvanky/{invitation}', 'uninvite')->name('invitations.delete');
+                Route::get('zamestnanci/{membership}', 'edit')->name('member');
+                Route::put('zamestnanci/{membership}', 'update');
+                Route::delete('zamestnanci/{membership}', 'reject');
+                Route::post('zamestnanci/{membership}/heslo', 'passwordLink')->name('member.password');
+                Route::delete('zamestnanci/{membership}/overenie', 'disableTwoFactor')->name('member.two-factor');
+            });
+        });
+    });
+});
