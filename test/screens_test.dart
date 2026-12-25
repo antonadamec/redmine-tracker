@@ -8,6 +8,7 @@ import 'package:redmine_tracker/data/database.dart';
 import 'package:redmine_tracker/domain/models.dart';
 import 'package:redmine_tracker/services/app_controller.dart';
 import 'package:redmine_tracker/ui/app.dart';
+import 'package:redmine_tracker/ui/wide_enough.dart';
 import 'package:redmine_tracker/ui/widgets.dart';
 
 import 'fake_firebase.dart';
@@ -55,6 +56,7 @@ void main() {
   Future<void> start(
     WidgetTester tester, {
     Size size = const Size(1280, 900),
+    bool browser = false,
   }) async {
     tester.view
       ..physicalSize = size
@@ -89,7 +91,7 @@ void main() {
         ..addTime(issue: 102, day: '2026-12-16', hours: .33);
       app = AppController(
         db: db,
-        desktop: FakeDesktop(),
+        desktop: FakeDesktop(isBrowser: browser),
         now: () => now,
         httpClient: redmine.client,
         firebaseHttp: firebase.client,
@@ -135,7 +137,8 @@ void main() {
       await app.toggleFavorite(issueA);
       await app.reload();
     });
-    await tester.pumpWidget(RedmineTrackerApp(app: app));
+    final root = RedmineTrackerApp(app: app);
+    await tester.pumpWidget(browser ? WideEnough(child: root) : root);
     await settle(tester);
   }
 
@@ -220,6 +223,8 @@ void main() {
     await tester.enterText(find.byType(TextField).at(1), 'web-kluc');
     await tester.enterText(find.byType(TextField).at(2), 'ja@example.com');
     await tester.enterText(find.byType(TextField).at(3), 'zle');
+    await tester.ensureVisible(find.text('Prihlásiť a zapnúť'));
+    await settle(tester);
     await go(tester, 'Prihlásiť a zapnúť');
     expect(find.textContaining('heslo nesedí'), findsOneWidget);
     await tester.enterText(find.byType(TextField).at(3), 'heslo');
@@ -331,6 +336,59 @@ void main() {
     expect(own(15), [90]);
     expect(own(16).first, 90);
     expect(app.rowsFor(DateTime.utc(2026, 12, 16)).length, before + 1);
+    await finish(tester);
+  });
+
+  testWidgets('na webe správca založí firmu a pridá používateľa', (
+    tester,
+  ) async {
+    await start(tester, browser: true);
+    await go(tester, 'Nastavenia');
+    expect(find.text('Spustiť po štarte Windows'), findsNothing);
+    await shot(tester, 'web-nastavenia');
+    tester.view.physicalSize = const Size(600, 900);
+    await settle(tester);
+    expect(tester.getSize(find.byType(Shell)).width, WideEnough.width);
+    expect(find.text('Pripojenie'), findsOneWidget);
+    tester.view.physicalSize = const Size(1280, 900);
+    await settle(tester);
+    await go(tester, 'Synchronizácia');
+    await go(tester, 'Celofiremné použitie');
+    expect(find.text('Odkaz od správcu'), findsOneWidget);
+    await shot(tester, 'web-firma-prihlasenie');
+    await go(tester, 'Zakladám firemnú databázu');
+    await tester.enterText(find.byType(TextField).at(0), firebase.url);
+    await tester.enterText(find.byType(TextField).at(1), 'web-kluc');
+    await tester.enterText(find.byType(TextField).at(2), 'ja@example.com');
+    await tester.enterText(find.byType(TextField).at(3), 'heslo');
+    await tester.ensureVisible(find.text('Prihlásiť a zapnúť'));
+    await settle(tester);
+    await go(tester, 'Prihlásiť a zapnúť');
+    expect(find.text('Ešte sa urobte správcom'), findsOneWidget);
+    expect(find.text('Správa firmy'), findsNothing);
+    await shot(tester, 'web-firma-zalozenie');
+    await firebase.console('admins/ja', true);
+    await tester.ensureVisible(find.text('Overiť'));
+    await settle(tester);
+    await go(tester, 'Overiť');
+    await tester.drag(find.byType(ListView).first, const Offset(0, 900));
+    await settle(tester);
+    await go(tester, 'Správa firmy');
+    await tester.enterText(find.byType(TextField).at(0), 'Ukážková firma');
+    await go(tester, 'Zapnúť celofiremné použitie');
+    expect(app.company?.name, 'Ukážková firma');
+    expect(app.company?.redmineUrl, 'https://redmine.example.com');
+    expect(
+      find.textContaining('https://web.example.com/tracker/#firma='),
+      findsOneWidget,
+    );
+    await tester.enterText(find.byType(TextField).at(2), 'kolega@example.com');
+    await go(tester, 'Pridať používateľa');
+    expect(find.text('kolega@example.com'), findsOneWidget);
+    expect(firebase.resets, ['kolega@example.com']);
+    await shot(tester, 'web-sprava-firmy');
+    await go(tester, 'Odobrať prístup');
+    expect(find.text('bez prístupu'), findsOneWidget);
     await finish(tester);
   });
 

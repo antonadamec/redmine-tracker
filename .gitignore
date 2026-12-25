@@ -51,3 +51,7 @@ app.*.map.json
 /screenshots/
 /tool/firebase/database.rules.json
 *-debug.log
+
+# Sťahuje a kopíruje ich tool/web/build.dart
+/web/drift_worker.js
+/web/sqlite3.wasm

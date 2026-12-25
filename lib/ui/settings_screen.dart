@@ -12,6 +12,7 @@ import '../redmine/redmine_client.dart';
 import '../services/app_controller.dart';
 import '../services/entry_service.dart';
 import 'absence_dialog.dart';
+import 'company_admin.dart';
 import 'entry_dialogs.dart';
 import 'issue_link.dart';
 import 'masks.dart';
@@ -20,7 +21,7 @@ import 'theme.dart';
 import 'time_fields.dart';
 import 'widgets.dart';
 
-enum _Tab { general, fund, sync }
+enum _Tab { general, fund, sync, company }
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -29,14 +30,19 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  _Tab tab = _Tab.general;
+  late _Tab tab = AppScope.read(context).invited ? _Tab.sync : _Tab.general;
 
   @override
   Widget build(BuildContext context) {
+    final app = AppScope.of(context);
+    final browser = app.desktop.isBrowser;
+    // Firma sa spravuje na webe, na Windows netreba.
+    final admin = browser && app.isAdmin;
+    if (!admin && tab == _Tab.company) tab = _Tab.sync;
     final columns = switch (tab) {
-      _Tab.general => const [
-        [_ConnectionCard(), _ActivityCard(), _ThemeCard()],
-        [_IdleCard(), _WindowsCard()],
+      _Tab.general => [
+        const [_ConnectionCard(), _ActivityCard(), _ThemeCard()],
+        [const _IdleCard(), if (!browser) const _WindowsCard()],
       ],
       _Tab.fund => const [
         [_FundCard(), _HolidaysCard()],
@@ -45,6 +51,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _Tab.sync => const [
         [SyncCard()],
         [SyncGuideCard()],
+      ],
+      _Tab.company => const [
+        [CompanyCard(), InvitationCard()],
+        [MembersCard()],
       ],
     };
     return ListView(
@@ -55,10 +65,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
           children: [
             Text('Nastavenia', style: display(26)),
             Segmented<_Tab>(
-              options: const {
+              options: {
                 _Tab.general: 'Všeobecné',
                 _Tab.fund: 'Pracovný fond',
                 _Tab.sync: 'Synchronizácia',
+                if (admin) _Tab.company: 'Správa firmy',
               },
               value: tab,
               onChanged: (v) => setState(() => tab = v),
@@ -160,7 +171,9 @@ class _ConnectionCard extends StatefulWidget {
 
 class _ConnectionCardState extends State<_ConnectionCard> {
   late final AppController app = AppScope.read(context);
-  late final url = TextEditingController(text: app.settings.url);
+  late final url = TextEditingController(
+    text: app.settings.url.isEmpty ? app.company?.redmineUrl : app.settings.url,
+  );
   final key = TextEditingController();
   bool show = false, busy = false;
   String? error, ok;
@@ -188,7 +201,7 @@ class _ConnectionCardState extends State<_ConnectionCard> {
     } on UserError catch (e) {
       error = e.message;
     } on PlatformException {
-      error = 'Kľúč sa nepodarilo uložiť do úložiska Windows.';
+      error = 'Kľúč sa nepodarilo bezpečne uložiť.';
     }
     if (mounted) setState(() => busy = false);
   }
@@ -231,8 +244,8 @@ class _ConnectionCardState extends State<_ConnectionCard> {
       ),
       const SizedBox(height: 10),
       Text(
-        'Kľúč nájdete v Redmine v časti Môj účet. Uloží sa do zabezpečeného '
-        'úložiska Windows.',
+        'Kľúč nájdete v Redmine v časti Môj účet. ${app.desktop.isBrowser ? 'Uloží sa len v tomto prehliadači, preto ho '
+                  'nezadávajte na cudzom počítači.' : 'Uloží sa do zabezpečeného úložiska Windows.'}',
         style: _hint(context),
       ),
       const SizedBox(height: 14),
@@ -290,8 +303,10 @@ class _ThemeCard extends StatelessWidget {
     return _Section('Vzhľad', [
       Segmented<AppTheme>(
         expand: true,
-        options: const {
-          AppTheme.system: 'Podľa Windows',
+        options: {
+          AppTheme.system: app.desktop.isBrowser
+              ? 'Podľa systému'
+              : 'Podľa Windows',
           AppTheme.light: 'Svetlý',
           AppTheme.dark: 'Tmavý',
         },
@@ -322,10 +337,13 @@ class _IdleCardState extends State<_IdleCard> {
   @override
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
+    final browser = app.desktop.isBrowser;
     return _Section('Nečinnosť', [
       _Line(
-        'Zastaviť časovač po',
-        'Koniec záznamu sa nastaví na poslednú aktivitu.',
+        browser ? 'Opýtať sa po' : 'Zastaviť časovač po',
+        browser
+            ? 'Keď bola karta tak dlho zatvorená alebo počítač spal.'
+            : 'Koniec záznamu sa nastaví na poslednú aktivitu.',
         Row(
           mainAxisSize: MainAxisSize.min,
           spacing: 8,
@@ -350,15 +368,21 @@ class _IdleCardState extends State<_IdleCard> {
         ),
       ),
       _Toggle(
-        'Zamknutie počítača, uspanie a hibernácia',
+        browser
+            ? 'Uspanie a hibernácia'
+            : 'Zamknutie počítača, uspanie a hibernácia',
         'Berú sa ako nečinnosť od poslednej aktivity pred nimi.',
         app.settings.awayCountsAsIdle,
         (s, v) => s.awayCountsAsIdle = v,
       ),
       const SizedBox(height: 6),
       Text(
-        'Sleduje sa len čas poslednej aktivity, nie klávesy, okná ani '
-        'obrazovka.',
+        browser
+            ? 'Prehliadač nevidí, či pracujete v inom okne, preto web '
+                  'nečinnosť ani zamknutie počítača nesleduje. To vie len '
+                  'appka pre Windows.'
+            : 'Sleduje sa len čas poslednej aktivity, nie klávesy, okná ani '
+                  'obrazovka.',
         style: _hint(context),
       ),
     ]);

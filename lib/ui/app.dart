@@ -71,8 +71,16 @@ MaterialApp _material({
 
 /// Náhrada celej appky, keď sa nepodarí otvoriť uložené dáta.
 class StartError extends StatelessWidget {
-  const StartError(this.error, {super.key, this.windowButtons, this.dragArea});
-  final String error;
+  const StartError(
+    this.error, {
+    super.key,
+    this.title = 'Appku sa nepodarilo spustiť',
+    this.text =
+        'Uložené záznamy sa nezmenili. Skúste appku zavrieť a otvoriť znova.',
+    this.windowButtons,
+    this.dragArea,
+  });
+  final String error, title, text;
   final Widget? windowButtons;
   final Widget Function(Widget child)? dragArea;
 
@@ -92,11 +100,8 @@ class StartError extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   spacing: 12,
                   children: [
-                    Text('Appku sa nepodarilo spustiť', style: display(26)),
-                    const Text(
-                      'Uložené záznamy sa nezmenili. Skúste appku zavrieť '
-                      'a otvoriť znova.',
-                    ),
+                    Text(title, style: display(26)),
+                    if (text.isNotEmpty) Text(text),
                     SelectableText(error, style: const TextStyle(fontSize: 13)),
                   ],
                 ),
@@ -151,7 +156,8 @@ class Shell extends StatefulWidget {
 class _ShellState extends State<Shell> {
   late final AppController app = AppScope.read(context);
   late final search = IssueSearch(app);
-  late Screen screen = app.connected || app.settings.url.isNotEmpty
+  late Screen screen =
+      !app.invited && (app.connected || app.settings.url.isNotEmpty)
       ? Screen.tasks
       : Screen.settings;
   bool _idleOpen = false;
@@ -252,7 +258,7 @@ class _ShellState extends State<Shell> {
             Padding(
               padding: const EdgeInsets.fromLTRB(24, 12, 24, 0),
               child: WarningBox(
-                '${app.syncError} Čas sa ďalej ukladá v tomto počítači.',
+                '${app.syncError} Čas sa ďalej ukladá v tomto ${app.here}.',
                 action: AppButton(
                   'Skúsiť znova',
                   height: 34,

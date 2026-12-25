@@ -1,0 +1,8 @@
+{
+  "name": "Redmine Tracker",
+  "short_name": "Redmine Tracker",
+  "lang": "sk",
+  "start_url": ".",
+  "display": "standalone",
+  "icons": [{ "src": "icon.png", "sizes": "any", "type": "image/png" }]
+}

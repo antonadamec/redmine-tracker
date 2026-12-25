@@ -40,7 +40,7 @@ class TimerBand extends StatelessWidget {
                   'od ${clock(running.startAt)}. ${switch (running.device) {
                     final name? => 'Beží na zariadení $name.',
                     _ when app.devices != null => 'Synchronizuje sa.',
-                    _ => 'Uložené len v tomto počítači.',
+                    _ => 'Uložené len v tomto ${app.here}.',
                   }}',
                 ].join(', ');
 
