@@ -9,10 +9,20 @@ import 'server_client.dart';
 /// sám, alebo cez Firebase, ak ho správca firmy pripojil. Údaje idú vždy len
 /// cez server.
 class ServerStore implements SyncStore {
-  ServerStore(this._server, this.companyId, this.userId, {this.firebaseHttp});
+  ServerStore(
+    this._server,
+    this.companyId,
+    this.userId, {
+    this.serverHttp,
+    this.firebaseHttp,
+  });
   final ServerClient _server;
   final int companyId, userId;
-  final http.Client Function()? firebaseHttp;
+  final http.Client Function()? serverHttp, firebaseHttp;
+
+  /// Spojenie s oznamami. Prehliadač ich na jeden server dovolí len pár,
+  /// preto nesmie ostať otvorené po odchode z firmy.
+  http.Client? _live;
 
   String get _path => 'companies/$companyId';
 
@@ -70,26 +80,30 @@ class ServerStore implements SyncStore {
 
   @override
   Stream<String?> watch() async* {
+    close();
     final live = await _server.call('GET', '$_path/live') as Map;
     if (live['type'] == 'firebase') {
       final client = FirebaseClient(
         databaseUrl: live['database'] as String,
         apiKey: live['apiKey'] as String,
-        httpClient: firebaseHttp?.call(),
+        httpClient: _live = firebaseHttp?.call() ?? http.Client(),
       );
-      try {
-        await client.signInWithToken(live['token'] as String);
-        yield* client.watch(live['path'] as String).map(FirebaseStore.deviceOf);
-      } finally {
-        client.close();
-      }
+      await client.signInWithToken(live['token'] as String);
+      yield* client.watch(live['path'] as String).map(FirebaseStore.deviceOf);
     } else {
       yield* _server
-          .watch(live['path'] as String, live['token'] as String)
+          .watch(
+            _live = serverHttp?.call() ?? http.Client(),
+            live['path'] as String,
+            live['token'] as String,
+          )
           .map(FirebaseStore.deviceOf);
     }
   }
 
   @override
-  void close() {}
+  void close() {
+    _live?.close();
+    _live = null;
+  }
 }

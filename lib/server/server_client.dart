@@ -271,8 +271,10 @@ class ServerClient {
   }
 
   /// Oznamy o zmenách priamo zo servera (Server-Sent Events). Prvá udalosť
-  /// (null) príde po pripojení.
+  /// (null) príde po pripojení. Spojenie drží [connection], kým ho niekto
+  /// nezavrie.
   Stream<Object?> watch(
+    http.Client connection,
     String path,
     String token, {
     Duration silence = const Duration(seconds: 100),
@@ -283,7 +285,7 @@ class ServerClient {
     const lost = ServerException('Spojenie s firemným serverom sa prerušilo.');
     final http.StreamedResponse r;
     try {
-      r = await _http.send(request).timeout(timeout);
+      r = await connection.send(request).timeout(timeout);
     } catch (_) {
       throw lost;
     }

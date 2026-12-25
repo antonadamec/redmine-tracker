@@ -1,0 +1,16 @@
+server/.env
+server/.phpunit.cache
+server/.phpunit.result.cache
+server/bootstrap/cache/*.php
+server/compose*.yaml
+server/Dockerfile
+server/storage/framework/views/*.php
+server/storage/logs/*.log
+server/tests
+server/vendor
+.git
+build
+.dart_tool
+server/public/tracker
+web/drift_worker.js
+web/sqlite3.wasm

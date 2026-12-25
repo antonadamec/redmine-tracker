@@ -63,6 +63,9 @@ class DeviceSync {
     });
   }
 
+  /// Ukončí aj počúvanie zmien.
+  void close() => _store.close();
+
   Future<bool> get hasChanges async =>
       (await (_db.select(_db.entryChanges)..limit(1)).get()).isNotEmpty ||
       (await _settings.changes()).isNotEmpty;

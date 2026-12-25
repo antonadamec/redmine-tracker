@@ -10,8 +10,9 @@
 	@compressible not path /.well-known/mercure
 	encode @compressible zstd br gzip
 
-	# Tracker má v názvoch súborov verziu len niekde, prehliadač sa preto vždy
-	# opýta, či sa zmenil.
+	# Súbory trackera nemajú v názve verziu, prehliadač sa preto vždy opýta,
+	# či sa zmenili. Jeho stránku vracia Laravel prihláseným na úvodnej adrese.
+	respond /tracker/index.html 404
 	header /tracker/* {
 		Cache-Control "no-cache"
 		X-Content-Type-Options "nosniff"

@@ -4,7 +4,9 @@ name: redmine-tracker
 
 services:
   app:
-    build: .
+    build:
+      context: ..
+      dockerfile: server/Dockerfile
     image: redmine-tracker-server
     restart: unless-stopped
     ports:

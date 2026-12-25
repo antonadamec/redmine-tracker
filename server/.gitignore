@@ -3,3 +3,4 @@
 /.phpunit.cache
 /.phpunit.result.cache
 /compose.override.yaml
+/public/tracker

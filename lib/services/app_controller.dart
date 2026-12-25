@@ -319,7 +319,8 @@ class AppController extends ChangeNotifier with QuietAfterDispose {
     _devicesSoon?.cancel();
     unawaited(_localChanges?.cancel());
     _watchAgain?.cancel();
-    unawaited(_remoteChanges?.cancel());
+    _stopWatching();
+    devices?.close();
     _firebase?.close();
     timer.dispose();
     client?.close();
@@ -1036,11 +1037,15 @@ class AppController extends ChangeNotifier with QuietAfterDispose {
 
   // ---- synchronizácia medzi zariadeniami
 
+  /// Spojenie skončí až zavretím úložiska, chybu z neho už nikto nečaká.
+  void _stopWatching() =>
+      unawaited(_remoteChanges?.cancel().catchError((_) {}));
+
   /// Počúva zmeny z iných zariadení. Pravidelná synchronizácia ostáva ako
   /// poistka, keby spojenie nešlo udržať.
   void _watchDevices() {
     _watchAgain?.cancel();
-    unawaited(_remoteChanges?.cancel());
+    _stopWatching();
     _remoteChanges = null;
     final sync = devices;
     if (sync == null || _disposed || !_timers) return;
@@ -1095,6 +1100,7 @@ class AppController extends ChangeNotifier with QuietAfterDispose {
           w.server,
           w.company.id,
           w.userId,
+          serverHttp: httpClient,
           firebaseHttp: firebaseHttp,
         ),
       );
