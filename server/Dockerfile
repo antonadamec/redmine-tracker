@@ -20,4 +20,4 @@ VOLUME /data
 EXPOSE 8080
 HEALTHCHECK --start-period=90s CMD curl -fsS -o /dev/null http://127.0.0.1:8080/up || exit 1
 ENTRYPOINT ["docker/entrypoint.sh"]
-CMD ["frankenphp", "run", "--config", "/etc/frankenphp/Caddyfile"]
+CMD ["frankenphp", "run", "--config", "docker/Caddyfile"]

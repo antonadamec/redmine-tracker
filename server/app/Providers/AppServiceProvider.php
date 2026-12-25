@@ -36,7 +36,7 @@ class AppServiceProvider extends ServiceProvider
         $tooMany = function (Request $request, array $headers) {
             $message = "Priveľa pokusov. Skúste znova o {$headers['Retry-After']} s.";
 
-            return $request->expectsJson()
+            return $request->is('api/*')
                 ? response()->json(['message' => $message], 429, $headers)
                 : back()->withInput($request->except('password', 'password_confirmation', 'current_password', 'code'))
                     ->withErrors(['limit' => $message]);

@@ -1,0 +1,33 @@
+{
+	skip_install_trust
+	frankenphp
+}
+
+{$SERVER_NAME::8080} {
+	root public/
+
+	# Stlačený tok oznamov by prezrádzal svoj obsah dĺžkou.
+	@compressible not path /.well-known/mercure
+	encode @compressible zstd br gzip
+
+	# Tracker má v názvoch súborov verziu len niekde, prehliadač sa preto vždy
+	# opýta, či sa zmenil.
+	header /tracker/* {
+		Cache-Control "no-cache"
+		X-Content-Type-Options "nosniff"
+	}
+
+	# Oznamy o zmenách. Posielať ich vie len PHP na tomto serveri, zvonka sa dá
+	# iba počúvať, a to s tokenom z API. Mená .invalid sú len značky v tokene.
+	mercure {
+		transport local
+		resource_identifier https://tracker.invalid/live
+		issuer https://tracker.invalid {
+			subscriber {
+				jwt {env.LIVE_KEY} HS256
+			}
+		}
+	}
+
+	php_server
+}

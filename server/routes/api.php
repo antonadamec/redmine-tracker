@@ -12,7 +12,7 @@ Route::controller(ConnectController::class)->prefix('connect')->group(function (
     Route::post('token', 'token')->middleware('throttle:connect');
 });
 
-Route::middleware('auth')->group(function () {
+Route::middleware(['client', 'auth'])->group(function () {
     Route::controller(MeController::class)->group(function () {
         Route::get('me', 'show');
         Route::post('companies/join', 'join')->middleware('throttle:code');

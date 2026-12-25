@@ -19,6 +19,10 @@ if [ -z "$APP_KEY" ]; then
     export APP_KEY
 fi
 
+# Podpisuje prístup k oznamom o zmenách, server a PHP ho musia mať rovnaký.
+LIVE_KEY="$(printf 'live|%s' "$APP_KEY" | sha256sum | cut -d ' ' -f 1)"
+export LIVE_KEY
+
 php artisan config:cache --quiet
 php artisan tracker:start
 exec "$@"

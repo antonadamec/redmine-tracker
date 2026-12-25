@@ -22,7 +22,6 @@ class SessionOrDevice
 
     public function handle(Request $request, Closure $next): Response
     {
-        $request->headers->set('Accept', 'application/json');
         $device = $request->bearerToken() !== null;
         Auth::shouldUse($device ? 'device' : 'web');
 
