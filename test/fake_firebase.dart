@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -68,6 +69,66 @@ class FakeFirebase implements TestFirebase {
   /// Komu odišiel e-mail na nastavenie hesla.
   final resets = <String>[];
 
+  /// Zvyšok vetvy používateľa: signal a settings.
+  final shared = <String, Map<String, Map<String, dynamic>>>{};
+  final _listeners = <(String, StreamController<List<int>>)>[];
+
+  /// Koľko zariadení práve počúva zmeny.
+  int get listening => _listeners.length;
+
+  /// Preruší všetky otvorené prúdy.
+  void dropStreams() {
+    for (final (_, c) in [..._listeners]) {
+      unawaited(c.close());
+    }
+  }
+
+  http.StreamedResponse _listen(http.BaseRequest r) {
+    final [_, user, branch] = r.url.path
+        .replaceFirst('.json', '')
+        .split('/')
+        .skip(1)
+        .toList();
+    final auth = '${r.url.queryParameters['auth']}'.replaceFirst('id-', '');
+    if (auth.split('@').first != user) {
+      return http.StreamedResponse(const Stream.empty(), 401);
+    }
+    final c = StreamController<List<int>>();
+    final entry = (user, c);
+    _listeners.add(entry);
+    c.onCancel = () => _listeners.remove(entry);
+    _event(c, 'put', shared[user]?[branch]);
+    return http.StreamedResponse(c.stream, 200);
+  }
+
+  void _event(StreamController<List<int>> c, String name, Object? data) =>
+      c.add(
+        utf8.encode(
+          'event: $name\ndata: ${jsonEncode({'path': '/', 'data': data})}\n\n',
+        ),
+      );
+
+  /// Zápis do signal a settings, jednotlivo aj viacerými cestami naraz.
+  http.Response _share(http.Request r, String user, String prefix) {
+    final node = shared.putIfAbsent(user, () => {});
+    if (r.method == 'GET') {
+      final [branch, ...rest] = prefix.split('/');
+      return _json(rest.isEmpty ? node[branch] : node[branch]?[rest.single]);
+    }
+    final signal = <String, dynamic>{};
+    for (final MapEntry(:key, :value) in _resolve(jsonDecode(r.body)).entries) {
+      final [branch, name] = (prefix.isEmpty ? key : '$prefix/$key').split('/');
+      node.putIfAbsent(branch, () => {})[name] = value;
+      if (branch == 'signal') signal[name] = value;
+    }
+    if (signal.isNotEmpty) {
+      for (final (u, c) in _listeners) {
+        if (u == user) _event(c, 'patch', signal);
+      }
+    }
+    return _json(const {});
+  }
+
   int _clock = 1766000000000;
   bool offline = false, open = false, indexed = true;
   int refreshes = 0;
@@ -126,10 +187,19 @@ class FakeFirebase implements TestFirebase {
   }
 
   @override
-  http.Client client() => MockClient((r) async {
+  http.Client client() => MockClient.streaming((r, body) async {
     if (offline) throw const SocketException('offline');
-    await before?.call(r);
-    return _handle(r);
+    if (r.headers['accept'] == 'text/event-stream') return _listen(r);
+    final request = http.Request(r.method, r.url)
+      ..headers.addAll(r.headers)
+      ..bodyBytes = await body.toBytes();
+    await before?.call(request);
+    final response = _handle(request);
+    return http.StreamedResponse(
+      Stream.value(response.bodyBytes),
+      response.statusCode,
+      headers: response.headers,
+    );
   });
 
   http.Response _json(
@@ -210,6 +280,10 @@ class FakeFirebase implements TestFirebase {
       return _json({'error': 'Permission denied'}, 401);
     }
     if (path.length < 2) return _json(data.map((k, v) => MapEntry(k, true)));
+    final below = path.skip(2).join('/');
+    if (below != 'entries' && !below.startsWith('entries/')) {
+      return _share(r, path.elementAt(1), below);
+    }
     final node = data.putIfAbsent(path.elementAt(1), () => {});
     if (path.length == 3) {
       if (r.method == 'PATCH') {

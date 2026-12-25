@@ -327,16 +327,34 @@ class _IdleCardState extends State<_IdleCard> {
   late final minutes = TextEditingController(
     text: '${AppScope.read(context).settings.idleMinutes}',
   );
+  Timer? _typing;
+
+  /// Hodnotu mohlo zmeniť aj iné zariadenie.
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final saved = '${AppScope.of(context).settings.idleMinutes}';
+    if (_typing == null && minutes.text != saved) minutes.text = saved;
+  }
 
   @override
   void dispose() {
+    if (_typing != null) _save();
     minutes.dispose();
     super.dispose();
   }
 
+  late final _app = AppScope.read(context);
+  void _save() {
+    _typing?.cancel();
+    _typing = null;
+    final n = int.tryParse(minutes.text) ?? 0;
+    if (n > 0) unawaited(_app.saveSettings((s) => s.idleMinutes = n));
+  }
+
   @override
   Widget build(BuildContext context) {
-    final app = AppScope.of(context);
+    final app = _app;
     final browser = app.desktop.isBrowser;
     return _Section('Nečinnosť', [
       _Line(
@@ -357,9 +375,11 @@ class _IdleCardState extends State<_IdleCard> {
                   FilteringTextInputFormatter.digitsOnly,
                   LengthLimitingTextInputFormatter(3),
                 ],
-                onChanged: (v) {
-                  final n = int.tryParse(v) ?? 0;
-                  if (n > 0) app.saveSettings((s) => s.idleMinutes = n);
+                // Rozpísané číslo, napríklad 1 z 15, by na inom počítači
+                // mohlo zastaviť časovač.
+                onChanged: (_) {
+                  _typing?.cancel();
+                  _typing = Timer(const Duration(seconds: 1), _save);
                 },
               ),
             ),

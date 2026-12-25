@@ -372,4 +372,93 @@ void main() {
     expect(app.devices, isNull);
     expect(desktop.firebaseToken, isNull);
   });
+
+  test('spustenie časovača sa na druhom počítači ukáže hneď', () async {
+    final firebase = FakeFirebase();
+    await firebase.addUser('ja@example.com', 'heslo');
+    final apps = <AppController>[];
+    final desktops = [FakeDesktop(), FakeDesktop(isBrowser: true)];
+    var ahead = Duration.zero;
+    for (final (i, desktop) in desktops.indexed) {
+      desktop.deviceName = 'PC${i + 1}';
+      final app = AppController(
+        now: () => DateTime.now().add(ahead),
+        db: memoryDb(),
+        desktop: desktop,
+        firebaseHttp: firebase.client,
+      );
+      apps.add(app);
+      await app.init();
+      await app.connectDevices(
+        url: firebase.url,
+        key: 'k',
+        email: 'ja@example.com',
+        password: 'heslo',
+      );
+    }
+    addTearDown(() async {
+      for (final app in apps) {
+        app.dispose();
+        await app.db.close();
+      }
+    });
+    final [first, second] = apps;
+    Future<void> until(String what, bool Function() ok) async {
+      final limit = Stopwatch()..start();
+      while (!ok()) {
+        expect(
+          limit.elapsed,
+          lessThan(const Duration(seconds: 3)),
+          reason: what,
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+    }
+
+    await until('obaja počúvajú', () => firebase.listening == 2);
+    await first.startIssue(issueA);
+    await until(
+      'časovač na druhom',
+      () => second.timer.running?.issueId == issueA.id,
+    );
+    expect(desktops[1].tray?.running, isTrue);
+    expect(second.timer.running?.device, 'PC1');
+
+    // Kto pracuje na druhom počítači, ten časovač aj stráži.
+    second.usedInBrowser();
+    ahead = const Duration(minutes: 2);
+    second.usedInBrowser();
+    await until(
+      'prevzatie časovača',
+      () => first.timer.running?.device == 'PC2',
+    );
+    expect(second.timer.running?.device, isNull);
+    await second.timer.stop();
+    await until('stop na prvom', () => first.timer.running == null);
+    await first.saveSettings(
+      (s) => s
+        ..theme = AppTheme.dark
+        ..idleMinutes = 25,
+    );
+    await until(
+      'nastavenia na druhom',
+      () => second.settings.theme == AppTheme.dark,
+    );
+    expect(second.timer.idleLimit, const Duration(minutes: 25));
+
+    // Po výpadku sa počúvanie obnoví samo.
+    firebase.dropStreams();
+    await until('výpadok', () => firebase.listening == 0);
+    await until('obnovené', () => firebase.listening == 2);
+    await second.startIssue(issueB);
+    await until(
+      'časovač po výpadku',
+      () => first.timer.running?.issueId == issueB.id,
+    );
+
+    await second.disconnectDevices();
+    await first.timer.stop();
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    expect(second.timer.running?.issueId, issueB.id);
+  });
 }

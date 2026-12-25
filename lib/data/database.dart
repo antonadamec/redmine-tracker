@@ -128,6 +128,9 @@ class SeparatedPairs extends Table {
 
 class AbsenceTypes extends Table {
   IntColumn get id => integer().autoIncrement()();
+
+  /// Rovnaké vo všetkých inštaláciách, predvolené typy majú `1` až `6`.
+  TextColumn get uid => text().clientDefault(newUid)();
   TextColumn get name => text()();
   TextColumn get effect => textEnum<AbsenceEffect>()();
 
@@ -138,6 +141,7 @@ class AbsenceTypes extends Table {
 /// Neprítomnosť na jeden deň. Viac dní = viac riadkov.
 class Absences extends Table {
   IntColumn get id => integer().autoIncrement()();
+  TextColumn get uid => text().clientDefault(newUid)();
   IntColumn get typeId => integer().references(AbsenceTypes, #id)();
   TextColumn get day => text().map(const DayConverter())();
 
@@ -186,6 +190,19 @@ class Prefs extends Table {
   Set<Column> get primaryKey => {key};
 }
 
+/// Spoločné nastavenia tak, ako boli naposledy zosynchronizované. Čo sa od
+/// nich líši, zmenilo sa tu a má sa poslať.
+@DataClassName('SharedValue')
+class SharedValues extends Table {
+  TextColumn get key => text()();
+
+  /// JSON, null = zmazané.
+  TextColumn get value => text().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {key};
+}
+
 @DriftDatabase(
   tables: [
     Issues,
@@ -200,13 +217,14 @@ class Prefs extends Table {
     FundVersions,
     CustomHolidays,
     Prefs,
+    SharedValues,
   ],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -251,16 +269,21 @@ class AppDatabase extends _$AppDatabase {
           sun: 0,
         ),
       );
-      for (final (name, effect) in const [
+      for (final (i, (name, effect)) in const [
         ('Dovolenka', AbsenceEffect.worked),
         ('Lekár', AbsenceEffect.worked),
         ('Sprevádzanie k lekárovi', AbsenceEffect.worked),
         ('PN a OČR', AbsenceEffect.reducesFund),
         ('Neplatené voľno', AbsenceEffect.reducesFund),
         ('Náhradné voľno za nadčas', AbsenceEffect.fromBalance),
-      ]) {
-        await into(absenceTypes)
-            .insert(AbsenceTypesCompanion.insert(name: name, effect: effect));
+      ].indexed) {
+        await into(absenceTypes).insert(
+          AbsenceTypesCompanion.insert(
+            uid: Value('${i + 1}'),
+            name: name,
+            effect: effect,
+          ),
+        );
       }
     },
     onUpgrade: (m, from, _) async {
@@ -270,6 +293,30 @@ class AppDatabase extends _$AppDatabase {
       }
       if (from < 3) {
         await m.addColumn(absenceTypes, absenceTypes.issueId);
+      }
+      if (from < 4) {
+        await m.createTable(sharedValues);
+        const random = 'lower(hex(randomblob(16)))';
+        await m.alterTable(
+          TableMigration(
+            absenceTypes,
+            newColumns: [absenceTypes.uid],
+            columnTransformer: {
+              absenceTypes.uid: const CustomExpression<String>(
+                'CASE WHEN id <= 6 THEN CAST(id AS TEXT) ELSE $random END',
+              ),
+            },
+          ),
+        );
+        await m.alterTable(
+          TableMigration(
+            absences,
+            newColumns: [absences.uid],
+            columnTransformer: {
+              absences.uid: const CustomExpression<String>(random),
+            },
+          ),
+        );
       }
     },
     beforeOpen: (_) async {
