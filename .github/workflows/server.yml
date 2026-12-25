@@ -1,0 +1,63 @@
+name: Server
+
+on:
+  push:
+    branches: [main, "claude/**"]
+    paths: ["server/**", ".github/workflows/server.yml"]
+  pull_request:
+    paths: ["server/**", ".github/workflows/server.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: server-${{ github.event_name }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: server
+
+jobs:
+  test:
+    # Vetvy claude/** sa už skontrolovali pri pushi.
+    if: github.event_name == 'push' || !startsWith(github.head_ref, 'claude/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+          MYSQL_DATABASE: test
+        ports: ["3306:3306"]
+        options: --health-cmd "mysqladmin ping -h 127.0.0.1" --health-interval 5s --health-retries 20
+    env:
+      DB_CONNECTION: mysql
+      DB_DATABASE: test
+      DB_USERNAME: root
+    steps:
+      - uses: actions/checkout@v7
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.4"
+          coverage: none
+      - run: composer install --no-progress
+      - run: vendor/bin/pint --test
+      - run: php artisan test
+      - run: composer audit
+
+  # Celý server tak, ako ho spustí používateľ.
+  compose:
+    if: github.event_name == 'push' || !startsWith(github.head_ref, 'claude/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker compose up -d --build --wait --wait-timeout 180
+      - name: Sprievodca sa otvorí a kód je v konzole
+        run: |
+          curl -fsSL http://localhost:8080/ | grep -q "Inštalačný kód"
+          docker compose logs app | grep -q "Inštalačný kód: "
+      - if: failure()
+        run: docker compose logs

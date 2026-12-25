@@ -1,0 +1,99 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\User;
+use App\Support\Setting;
+use App\Support\TwoFactor;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\View\View;
+
+class LoginController
+{
+    /** Kto zadal správne heslo a ešte musí zadať kód z autentifikátora. */
+    public const PENDING = 'login.pending';
+
+    public function show(): View
+    {
+        return view('auth.login', ['registration' => Setting::registrationAllowed()]);
+    }
+
+    public function login(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'email' => ['required', 'email:filter', 'max:255'],
+            'password' => ['required', 'string', 'max:200'],
+        ]);
+        $data['email'] = mb_strtolower($data['email']);
+        if (! Auth::validate($data)) {
+            return back()->withInput($request->only('email'))
+                ->withErrors(['email' => 'E-mail alebo heslo nesedí.']);
+        }
+
+        $user = Auth::getLastAttempted();
+        if ($user->hasTwoFactor()) {
+            $request->session()->regenerate();
+            $request->session()->put(self::PENDING, [
+                'id' => $user->id,
+                // Zmena hesla medzitým prihlásenie zruší.
+                'password' => hash('sha256', $user->password),
+                'until' => now()->addMinutes(10)->timestamp,
+            ]);
+
+            return redirect()->route('login.challenge');
+        }
+
+        return $this->finish($request, $user);
+    }
+
+    public function challenge(Request $request): View|RedirectResponse
+    {
+        return $this->pending($request) ? view('auth.challenge') : redirect()->route('login');
+    }
+
+    public function verify(Request $request, TwoFactor $twoFactor): RedirectResponse
+    {
+        $user = $this->pending($request);
+        if (! $user) {
+            return redirect()->route('login')->withErrors(['email' => 'Prihlásenie vypršalo, skúste to znova.']);
+        }
+        $request->validate(['code' => ['required', 'string', 'max:50']]);
+        if (! $twoFactor->verify($user, $request->input('code'))) {
+            return back()->withErrors(['code' => 'Kód nesedí alebo ste ho už použili.']);
+        }
+        $request->session()->forget(self::PENDING);
+
+        return $this->finish($request, $user);
+    }
+
+    public function logout(Request $request): RedirectResponse
+    {
+        Auth::logout();
+        $request->session()->invalidate();
+        $request->session()->regenerateToken();
+
+        return redirect()->route('login');
+    }
+
+    private function pending(Request $request): ?User
+    {
+        $pending = $request->session()->get(self::PENDING);
+        if (! $pending || $pending['until'] < now()->timestamp) {
+            return null;
+        }
+        $user = User::find($pending['id']);
+
+        return $user?->hasTwoFactor() && hash_equals($pending['password'], hash('sha256', $user->password))
+            ? $user : null;
+    }
+
+    private function finish(Request $request, User $user): RedirectResponse
+    {
+        Auth::login($user);
+        $request->session()->regenerate();
+
+        return redirect()->intended(route('home'));
+    }
+}

@@ -1,0 +1,65 @@
+# Spustenie: docker compose up -d
+# Inštalačný kód: docker compose logs app
+name: redmine-tracker
+
+services:
+  app:
+    build: .
+    image: redmine-tracker-server
+    restart: unless-stopped
+    ports:
+      # Bez https patrí server len na tento počítač. Von ho pustí reverzná proxy.
+      - "${TRACKER_LISTEN:-127.0.0.1:8080}:8080"
+    environment:
+      # Verejná adresa, napríklad https://tracker.priklad.sk
+      TRACKER_URL: ${TRACKER_URL:-}
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+      DB_HOST: db
+      DB_PASSWORD_FILE: /run/tracker-db/password
+    volumes:
+      - data:/data
+      - db-password:/run/tracker-db:ro
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: tracker
+      MYSQL_USER: tracker
+      MYSQL_PASSWORD_FILE: /run/tracker-db/password
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+      MYSQL_ROOT_HOST: localhost
+    volumes:
+      - mysql:/var/lib/mysql
+      - db-password:/run/tracker-db:ro
+    healthcheck:
+      # Cez TCP: počas prvej prípravy databáza počúva len na sockete.
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 40
+    depends_on:
+      db-password:
+        condition: service_completed_successfully
+
+  # Raz vytvorí náhodné heslo, ktoré si prečíta databáza aj server.
+  db-password:
+    image: mysql:8.4
+    entrypoint:
+      - sh
+      - -ec
+      - |
+        [ ! -s /run/tracker-db/password ] || exit 0
+        od -An -tx1 -N24 /dev/urandom | tr -d ' \n' > /run/tracker-db/new
+        chmod 444 /run/tracker-db/new
+        mv /run/tracker-db/new /run/tracker-db/password
+    volumes:
+      - db-password:/run/tracker-db
+
+volumes:
+  data:
+  mysql:
+  db-password:
