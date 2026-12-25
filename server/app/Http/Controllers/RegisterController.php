@@ -54,7 +54,7 @@ class RegisterController
         $request->session()->regenerate();
 
         return $join
-            ? redirect()->route('home')->with('status', "Žiadosť o pripojenie k firme {$company->name} čaká na jej správcu.")
+            ? redirect()->route('companies')->with('status', "Žiadosť o pripojenie k firme {$company->name} čaká na jej správcu.")
             : redirect()->route('admin.settings', $user->administeredCompanies()->first())
                 ->with('status', 'Firma je založená. Doplňte adresu Redmine a potom pozvite zamestnancov.');
     }

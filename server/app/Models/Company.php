@@ -6,6 +6,7 @@ use App\Enums\MembershipStatus;
 use App\Enums\Role;
 use App\Support\Code;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Facades\DB;
@@ -15,6 +16,7 @@ use Illuminate\Support\Facades\DB;
  * prístup dá až správca firmy.
  */
 #[Fillable(['name', 'redmine_url'])]
+#[Hidden(['firebase'])]
 class Company extends Model
 {
     protected $attributes = ['active' => true];
@@ -26,7 +28,7 @@ class Company extends Model
 
     protected function casts(): array
     {
-        return ['active' => 'boolean'];
+        return ['active' => 'boolean', 'firebase' => 'encrypted:array'];
     }
 
     public function memberships(): HasMany

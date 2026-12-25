@@ -62,7 +62,7 @@ class CompanyTest extends TestCase
         $this->asGuest();
         $this->post('/registracia', $this->form('peter@priklad.sk', ['company' => 'Tretia']))->assertForbidden();
         $this->post('/registracia', $this->form('peter@priklad.sk', ['mode' => 'join', 'key' => $this->second->key]))
-            ->assertRedirect('/');
+            ->assertRedirect('/firmy');
         $this->assertSame(2, Company::count());
     }
 
@@ -71,11 +71,11 @@ class CompanyTest extends TestCase
         $user = $this->user('peter@priklad.sk');
         $this->actingAs($user);
         $this->post('/firmy/pripojit', ['key' => 'AAAA-AAAA-AAAA'])->assertSessionHasErrors('key');
-        $this->post('/firmy/pripojit', ['key' => strtolower($this->second->key)])->assertRedirect('/');
+        $this->post('/firmy/pripojit', ['key' => strtolower($this->second->key)])->assertRedirect('/firmy');
         $membership = $user->memberships()->sole();
         $this->assertSame(MembershipStatus::Pending, $membership->status);
         $this->assertSame(Role::Employee, $membership->role);
-        $this->get('/')->assertSee('Čaká na schválenie');
+        $this->get('/firmy')->assertSee('Čaká na schválenie');
 
         $url = "/admin/firmy/{$this->second->id}/zamestnanci/{$membership->id}";
         $this->put($url, ['role' => 'admin', 'active' => 1])->assertForbidden();
@@ -111,7 +111,7 @@ class CompanyTest extends TestCase
 
         $this->get($url)->assertOk()->assertSee('Druhá');
         $this->post($url, $this->form('peter@priklad.sk'))->assertSessionHasErrors('email');
-        $this->post($url, $this->form('peter.novy@priklad.sk'))->assertRedirect('/');
+        $this->post($url, $this->form('peter.novy@priklad.sk'))->assertRedirect('/firmy');
         $user = User::firstWhere('email', 'peter.novy@priklad.sk');
         $this->assertAuthenticatedAs($user);
         $this->assertTrue($user->memberships()->sole()->active());
@@ -127,9 +127,9 @@ class CompanyTest extends TestCase
         $url = Invitation::issue($this->second, 'spravca@priklad.sk', Role::Employee);
         $this->get($url.'/prihlasenie')->assertRedirect('/prihlasenie');
         $this->post('/prihlasenie', ['email' => 'spravca@priklad.sk', 'password' => self::PASSWORD])->assertRedirect($url);
-        $this->post($url)->assertRedirect('/');
+        $this->post($url)->assertRedirect('/firmy');
         $this->assertSame(2, $this->serverAdmin->memberships()->count());
-        $this->get('/')->assertSee('Prvá')->assertSee('Druhá');
+        $this->get('/firmy')->assertSee('Prvá')->assertSee('Druhá');
     }
 
     public function test_admin_cannot_change_himself_or_members_of_another_company(): void
@@ -170,7 +170,7 @@ class CompanyTest extends TestCase
 
         $this->put("/admin/server/firmy/{$this->second->id}", ['active' => 0]);
         $this->actingAs($this->owner)->get("/admin/firmy/{$this->second->id}/zamestnanci")->assertForbidden();
-        $this->get('/')->assertSee('Firma je pozastavená');
+        $this->get('/firmy')->assertSee('Firma je pozastavená');
         $this->assertNull(Company::byKey($this->second->key));
         $this->actingAs($this->serverAdmin)->put("/admin/server/firmy/{$this->second->id}", ['active' => 1]);
         $this->actingAs($this->owner)->get("/admin/firmy/{$this->second->id}/zamestnanci")->assertOk();

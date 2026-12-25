@@ -50,4 +50,19 @@
             @endif
         </section>
     </div>
+    <section class="card">
+        <h2>Prihlásené appky</h2>
+        @if($devices->isEmpty())
+            <p>Zatiaľ žiadna. V appke pre Windows zadajte v Nastaveniach adresu <strong>{{ url('/') }}</strong>.</p>
+        @else
+            <ul class="list plain">
+                @foreach($devices as $device)
+                    <li>
+                        <div><strong>{{ $device->name }}</strong><span class="muted">Naposledy {{ $device->last_used_at->timezone('Europe/Bratislava')->format('j. n. Y H:i') }}</span></div>
+                        <form method="post" action="{{ route('account.device', $device) }}">@csrf @method('delete')<button class="secondary">Odhlásiť</button></form>
+                    </li>
+                @endforeach
+            </ul>
+        @endif
+    </section>
 </x-layout>

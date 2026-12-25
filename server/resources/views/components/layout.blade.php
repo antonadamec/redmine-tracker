@@ -14,7 +14,8 @@
     <header class="band">
         <a class="brand" href="{{ route('home') }}">Redmine Tracker</a>
         <nav>
-            <a href="{{ route('home') }}" @if(request()->routeIs('home')) aria-current="page" @endif>Moje firmy</a>
+            <a href="{{ route('home') }}">Tracker</a>
+            <a href="{{ route('companies') }}" @if(request()->routeIs('companies')) aria-current="page" @endif>Moje firmy</a>
             @if(auth()->user()->server_admin || auth()->user()->administeredCompanies()->isNotEmpty())
                 <a href="{{ route('admin.home') }}" @if(request()->routeIs('admin.*')) aria-current="page" @endif>Administrácia</a>
             @endif

@@ -28,7 +28,7 @@ class LoginController
         ]);
         $data['email'] = mb_strtolower($data['email']);
         if (! Auth::validate($data)) {
-            return back()->withInput($request->only('email'))
+            return back()->withInput($request->only('email', 'remember'))
                 ->withErrors(['email' => 'E-mail alebo heslo nesedí.']);
         }
 
@@ -39,13 +39,14 @@ class LoginController
                 'id' => $user->id,
                 // Zmena hesla medzitým prihlásenie zruší.
                 'password' => hash('sha256', $user->password),
+                'remember' => $request->boolean('remember'),
                 'until' => now()->addMinutes(10)->timestamp,
             ]);
 
             return redirect()->route('login.challenge');
         }
 
-        return $this->finish($request, $user);
+        return $this->finish($request, $user, $request->boolean('remember'));
     }
 
     public function challenge(Request $request): View|RedirectResponse
@@ -63,9 +64,9 @@ class LoginController
         if (! $twoFactor->verify($user, $request->input('code'))) {
             return back()->withErrors(['code' => 'Kód nesedí alebo ste ho už použili.']);
         }
-        $request->session()->forget(self::PENDING);
+        $remember = $request->session()->pull(self::PENDING)['remember'];
 
-        return $this->finish($request, $user);
+        return $this->finish($request, $user, $remember);
     }
 
     public function logout(Request $request): RedirectResponse
@@ -89,9 +90,9 @@ class LoginController
             ? $user : null;
     }
 
-    private function finish(Request $request, User $user): RedirectResponse
+    private function finish(Request $request, User $user, bool $remember): RedirectResponse
     {
-        Auth::login($user);
+        Auth::login($user, $remember);
         $request->session()->regenerate();
 
         return redirect()->intended(route('home'));
