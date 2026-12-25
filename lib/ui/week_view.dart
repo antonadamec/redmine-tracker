@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../domain/format.dart';
 import '../domain/models.dart';
 import '../services/app_controller.dart';
+import 'issue_link.dart';
 import 'overview_screen.dart';
 import 'tape.dart';
 import 'theme.dart';
@@ -78,7 +79,7 @@ class WeekView extends StatelessWidget {
               child: DayTape(
                 segments: tapes[d]!,
                 hours: hours,
-                external: AppController.total(list, RowState.external),
+                external: AppController.untimed(list),
                 height: list.isEmpty ? 16 : 34,
                 showHours: false,
               ),
@@ -153,10 +154,9 @@ class WeekView extends StatelessWidget {
                 for (final i in issues)
                   _line(
                     context,
-                    label: Text(
-                      i.key.label,
+                    label: IssueText(
+                      i.key,
                       maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
                       style: semi.copyWith(fontSize: 14),
                     ),
                     cells: [

@@ -5,9 +5,13 @@ lokálne, do Redmine odíde až po ručnom potvrdení.
 
 - Úlohy z Redmine s vyhľadávaním a filtrami, obľúbené a naposledy použité, nová úloha.
 - Jeden bežiaci časovač, ktorý prežije zatvorenie aj pád appky.
+- Číslo úlohy ju všade otvorí v prehliadači.
 - Záznamy sa dajú upraviť, pridať, rozdeliť, zlúčiť a zmazať, kým nie sú v Redmine.
 - Odoslané záznamy sú uzamknuté. Čas zapísaný priamo v Redmine sa načíta len na čítanie
-  a appka upozorní na možnú duplicitu.
+  a appka upozorní na možnú duplicitu. Ak je v komentári čas v tvare
+  `rmapp:text;12:30:00-13:30:00`, ukáže sa ako od–do.
+- Koniec môže byť aj nasledujúci deň. Čas cez polnoc sa uloží ako dva záznamy a dĺžku nad
+  12 hodín treba potvrdiť.
 - Nečinnosť, zamknutie počítača, uspanie a hibernácia zastavia časovač pri poslednej aktivite.
 - Denný a mesačný zostatok podľa pracovného fondu, slovenských sviatkov a neprítomností.
 - Voliteľná synchronizácia neodoslaného času a časovača medzi vlastnými počítačmi cez
@@ -72,7 +76,7 @@ flutter build windows --release   # build do build\windows\x64\runner\Release
 Inštalátor (treba [Inno Setup](https://jrsoftware.org/isinfo.php)):
 
 ```sh
-iscc /DAppVersion=0.1.0 /DSource=%CD%\build\windows\x64\runner\Release installer\redmine_tracker.iss
+iscc /DAppVersion=0.1.1 /DSource=%CD%\build\windows\x64\runner\Release installer\redmine_tracker.iss
 ```
 
 Po zmene tabuliek v `lib/data/database.dart` spustite `dart run build_runner build`.

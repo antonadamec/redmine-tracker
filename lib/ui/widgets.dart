@@ -273,8 +273,12 @@ class AppField extends StatelessWidget {
     this.onChanged,
     this.onSubmitted,
     this.autofocus = false,
+    this.focusNode,
+    this.onTap,
   });
   final TextEditingController controller;
+  final FocusNode? focusNode;
+  final VoidCallback? onTap;
   final String? label, error, hint;
   final double radius;
   final int maxLines;
@@ -288,6 +292,8 @@ class AppField extends StatelessWidget {
   Widget build(BuildContext context) {
     final field = TextField(
       controller: controller,
+      focusNode: focusNode,
+      onTap: onTap,
       obscureText: obscure,
       autofocus: autofocus,
       maxLines: maxLines,
@@ -372,6 +378,7 @@ Future<(T,)?> pick<T>(
   List<(T, String)> options, {
   T? selected,
   double width = 280,
+  bool search = true,
 }) {
   final box = context.findRenderObject()! as RenderBox;
   final origin = box.localToGlobal(Offset.zero);
@@ -381,7 +388,35 @@ Future<(T,)?> pick<T>(
     animationStyle: AnimationStyle.noAnimation,
     builder: (_) => _PickList<T>(
       options: options,
+      selected: {selected},
+      search: search,
+      anchor: origin & box.size,
+      width: box.size.width > width ? box.size.width : width,
+    ),
+  );
+}
+
+/// Zoznam, ktorý po kliknutí ostane otvorený, zatvorí sa kliknutím mimo.
+/// [onTap] vráti nový výber, [multiple] určí voľby so zaškrtávacím políčkom.
+Future<void> pickMany<T>(
+  BuildContext context,
+  List<(T, String)> options, {
+  required Set<T> selected,
+  required bool Function(T) multiple,
+  required Set<T> Function(T) onTap,
+  double width = 280,
+}) {
+  final box = context.findRenderObject()! as RenderBox;
+  final origin = box.localToGlobal(Offset.zero);
+  return showDialog<void>(
+    context: context,
+    barrierColor: Colors.transparent,
+    animationStyle: AnimationStyle.noAnimation,
+    builder: (_) => _PickList<T>(
+      options: options,
       selected: selected,
+      multiple: multiple,
+      onTap: onTap,
       anchor: origin & box.size,
       width: box.size.width > width ? box.size.width : width,
     ),
@@ -394,9 +429,15 @@ class _PickList<T> extends StatefulWidget {
     required this.selected,
     required this.anchor,
     required this.width,
+    this.multiple,
+    this.onTap,
+    this.search = true,
   });
+  final bool search;
   final List<(T, String)> options;
-  final T? selected;
+  final Set<T?> selected;
+  final bool Function(T)? multiple;
+  final Set<T> Function(T)? onTap;
   final Rect anchor;
   final double width;
   @override
@@ -405,12 +446,25 @@ class _PickList<T> extends StatefulWidget {
 
 class _PickListState<T> extends State<_PickList<T>> {
   String _filter = '';
+  late final _scroll = ScrollController(
+    initialScrollOffset: _firstSelected < 5 ? 0 : (_firstSelected - 4) * 38.0,
+  );
+  int get _firstSelected =>
+      widget.options.indexWhere((o) => widget.selected.contains(o.$1));
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  late Set<T?> _selected = widget.selected;
 
   @override
   Widget build(BuildContext context) {
     final c = context.c;
     final screen = MediaQuery.sizeOf(context);
-    final long = widget.options.length > 12;
+    final long = widget.search && widget.options.length > 12;
     final shown = [
       for (final o in widget.options)
         if (o.$2.toLowerCase().contains(_filter.toLowerCase())) o,
@@ -457,32 +511,57 @@ class _PickListState<T> extends State<_PickList<T>> {
                   ),
                 Expanded(
                   child: ListView(
+                    controller: _scroll,
                     padding: const EdgeInsets.all(6),
                     children: [
                       for (final (value, label) in shown)
                         InkWell(
-                          autofocus: !long && value == widget.selected,
+                          autofocus: !long && _selected.contains(value),
                           borderRadius: BorderRadius.circular(
                             innerRadius(12, 6, 1),
                           ),
-                          onTap: () => Navigator.pop(context, (value,)),
+                          onTap: () {
+                            final tap = widget.onTap;
+                            if (tap == null) {
+                              Navigator.pop(context, (value,));
+                            } else {
+                              setState(() => _selected = tap(value));
+                            }
+                          },
                           child: Container(
                             height: 38,
                             alignment: Alignment.centerLeft,
                             padding: const EdgeInsets.symmetric(horizontal: 10),
                             decoration: BoxDecoration(
-                              color: value == widget.selected
+                              color: _selected.contains(value)
                                   ? c.selected
                                   : null,
                               borderRadius: BorderRadius.circular(
                                 innerRadius(12, 6, 1),
                               ),
                             ),
-                            child: Text(
-                              label,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontSize: 14),
+                            child: Row(
+                              spacing: 8,
+                              children: [
+                                if (widget.multiple?.call(value) ?? false)
+                                  Icon(
+                                    _selected.contains(value)
+                                        ? Icons.check_box_rounded
+                                        : Icons.check_box_outline_blank_rounded,
+                                    size: 18,
+                                    color: _selected.contains(value)
+                                        ? c.primary
+                                        : c.field,
+                                  ),
+                                Expanded(
+                                  child: Text(
+                                    label,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(fontSize: 14),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ),

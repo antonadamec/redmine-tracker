@@ -1,12 +1,14 @@
 import 'dart:io';
 
 import 'package:flutter/services.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:redmine_tracker/data/database.dart';
 import 'package:redmine_tracker/domain/models.dart';
 import 'package:redmine_tracker/services/app_controller.dart';
 import 'package:redmine_tracker/ui/app.dart';
+import 'package:redmine_tracker/ui/widgets.dart';
 
 import 'fake_firebase.dart';
 import 'helpers.dart';
@@ -78,6 +80,12 @@ void main() {
       }
       redmine
         ..addTime(issue: 101, day: '2026-12-16', hours: .42, comment: 'priamo')
+        ..addTime(
+          issue: 102,
+          day: '2026-12-16',
+          hours: .75,
+          comment: 'rmapp:Zápis z doterajšieho trackera;11:10:00-11:55:00',
+        )
         ..addTime(issue: 102, day: '2026-12-16', hours: .33);
       app = AppController(
         db: db,
@@ -157,10 +165,26 @@ void main() {
     await start(tester);
     expect(find.text('Nová úloha'), findsOneWidget);
     await shot(tester, 'ulohy');
+    await tester.tapOnText(find.textRange.ofSubstring('#101').first);
+    expect(
+      (app.desktop as FakeDesktop).opened,
+      'https://redmine.example.com/issues/101',
+    );
+    await go(tester, 'Stav');
+    await tester.tap(find.text('Nová').last);
+    await settle(tester);
+    await tester.tap(find.text('Rozpracovaná'));
+    await settle(tester);
+    expect(app.settings.filter.status, '1|2');
+    await shot(tester, 'stavy');
+    await tester.tapAt(const Offset(5, 5));
+    await settle(tester);
+    expect(find.text('Nová, Rozpracovaná'), findsOneWidget);
     await go(tester, 'Dnes / Týždeň / Mesiac');
     expect(find.text('Streda 16. decembra'), findsOneWidget);
     expect(find.text('Možná duplicita'), findsOneWidget);
     expect(find.text('V Redmine, už sa nedá upraviť'), findsOneWidget);
+    expect(find.text('11:10–11:55'), findsOneWidget);
     await shot(tester, 'den');
     await go(tester, 'Týždeň');
     await shot(tester, 'tyzden');
@@ -234,6 +258,59 @@ void main() {
     await go(tester, 'Úlohy');
     await go(tester, 'Nová úloha');
     await shot(tester, 'nova-uloha');
+    await finish(tester);
+  });
+
+  testWidgets('čas cez polnoc sa potvrdí a uloží ako dva záznamy', (
+    tester,
+  ) async {
+    await start(tester);
+    await go(tester, 'Dnes / Týždeň / Mesiac');
+    await go(tester, 'Pridať záznam');
+    final before = app.rowsFor(DateTime.utc(2026, 12, 16)).length;
+    await tester.tap(find.text('Vyberte úlohu'));
+    await settle(tester);
+    await go(tester, issueB.subject);
+    Finder field(String label) => find.descendant(
+      of: find.ancestor(of: find.text(label), matching: find.byType(Labeled)),
+      matching: find.byType(TextField),
+    );
+    // Klik do poľa označí obsah, písanie ho prepíše.
+    await tester.tap(field('Od'), kind: PointerDeviceKind.mouse);
+    await settle(tester);
+    final from = tester.widget<TextField>(field('Od')).controller!;
+    expect(from.selection.textInside(from.text), from.text);
+    await tester.enterText(field('Od'), '22:30');
+    await tester.enterText(field('Do'), '11:00');
+    await settle(tester);
+    expect(find.text('Do (ďalší deň)'), findsOneWidget);
+    expect(find.textContaining('dlhšie ako 12 hodín'), findsOneWidget);
+    await tester.enterText(field('Do (ďalší deň)'), '01:15');
+    await settle(tester);
+    expect(find.text('2:45'), findsOneWidget);
+    expect(find.textContaining('dlhšie ako 12 hodín'), findsNothing);
+    await shot(tester, 'polnoc');
+    await tester.tap(find.byTooltip('Vybrať čas').last);
+    await settle(tester);
+    expect(find.text('01:15 ďalší deň  (2:45)'), findsOneWidget);
+    await shot(tester, 'vyber-casu');
+    await go(tester, '01:30 ďalší deň  (3:00)');
+    await tester.tap(find.byTooltip('Vybrať z kalendára'));
+    await settle(tester);
+    await shot(tester, 'kalendar');
+    await go(tester, '15');
+    await go(tester, 'Uložiť');
+    expect(find.text('Uložiť tento čas?'), findsOneWidget);
+    await shot(tester, 'polnoc-potvrdenie');
+    await go(tester, 'Áno, uložiť');
+    expect(find.text('Uložiť tento čas?'), findsNothing);
+    List<int> own(int day) => [
+      for (final r in app.rowsFor(DateTime.utc(2026, 12, day)))
+        if (r.entry != null) r.minutes,
+    ];
+    expect(own(15), [90]);
+    expect(own(16).first, 90);
+    expect(app.rowsFor(DateTime.utc(2026, 12, 16)).length, before + 1);
     await finish(tester);
   });
 

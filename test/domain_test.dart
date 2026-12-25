@@ -3,9 +3,40 @@ import 'package:redmine_tracker/domain/balance.dart';
 import 'package:redmine_tracker/domain/format.dart';
 import 'package:redmine_tracker/domain/holidays.dart';
 import 'package:redmine_tracker/domain/models.dart';
+import 'package:redmine_tracker/domain/tracker_comment.dart';
+import 'package:redmine_tracker/redmine/redmine_client.dart';
 
 void main() {
   DateTime d(int m, int day, [int y = 2026]) => DateTime.utc(y, m, day);
+
+  test('čas z komentára doterajšieho trackera', () {
+    (String, int, int)? parse(String s) {
+      final t = TrackerComment.parse(s);
+      return t == null ? null : (t.text, t.from, t.to);
+    }
+
+    expect(parse('rmapp:Ukážka práce;12:28:00-15:40:00'), (
+      'Ukážka práce',
+      12 * 60 + 28,
+      15 * 60 + 40,
+    ));
+    expect(parse('rmapp:prvé; druhé;08:07:00-11:12:00')?.$1, 'prvé; druhé');
+    expect(parse('rmapp:;8:00-9:00'), ('', 480, 540));
+    expect(parse('rmapp:cez polnoc;23:30:00-00:30:00')?.$3, 1470);
+    for (final plain in ['', 'Porada 8:00-9:00', 'rmapp:bez času']) {
+      expect(parse(plain), isNull);
+    }
+  });
+
+  test('viac stavov vo filtri', () {
+    String toggle(String from, String value) =>
+        IssueFilter(status: from).toggleStatus(value);
+    expect(toggle('open', '1'), '1');
+    expect(toggle('1', '3'), '1|3');
+    expect(toggle('1|3', '1'), '3');
+    expect(toggle('3', '3'), 'open');
+    expect(toggle('1|3', 'closed'), 'closed');
+  });
 
   test('formáty', () {
     expect(hm(95), '1:35');

@@ -40,11 +40,16 @@ class EntryService {
     if (!end.isAfter(start)) {
       throw const UserError('Koniec musí byť po začiatku.');
     }
-    if (end.isAfter(startOfDay(addDays(dayOf(start), 1)))) {
-      throw const UserError('Záznam musí skončiť v ten istý deň.');
+    if (!end.isBefore(
+      startOfDay(addDays(dayOf(start), 1))
+          .add(Duration(hours: start.hour, minutes: start.minute)),
+    )) {
+      throw const UserError('Záznam musí byť kratší ako 24 hodín.');
     }
   }
 
+  /// Redmine pozná len deň a trvanie, čas cez polnoc sa preto uloží ako dva
+  /// záznamy. Vráti ID prvého.
   Future<int> add({
     required IssueRef issue,
     required DateTime start,
@@ -52,9 +57,29 @@ class EntryService {
     int? activityId,
     String activityName = '',
     String comment = '',
-  }) async {
+  }) => _db.transaction(() async {
     _checkRange(start, end);
     await _db.rememberIssue(issue, usedAt: _now());
+    final midnight = startOfDay(addDays(dayOf(start), 1));
+    if (end.isAfter(midnight)) {
+      final id = await add(
+        issue: issue,
+        start: start,
+        end: midnight,
+        activityId: activityId,
+        activityName: activityName,
+        comment: comment,
+      );
+      await add(
+        issue: issue,
+        start: midnight,
+        end: end,
+        activityId: activityId,
+        activityName: activityName,
+        comment: comment,
+      );
+      return id;
+    }
     return _db
         .into(_db.timeEntries)
         .insert(
@@ -67,9 +92,10 @@ class EntryService {
             endAt: Value(end),
           ),
         );
-  }
+  });
 
-  /// [end] null je povolené len pri bežiacom zázname.
+  /// [end] null je povolené len pri bežiacom zázname. Časť po polnoci sa
+  /// uloží ako nový záznam.
   Future<void> update(
     int id, {
     required IssueRef issue,
@@ -85,6 +111,8 @@ class EntryService {
     }
     _checkRange(start, end);
     await _db.rememberIssue(issue);
+    final midnight = startOfDay(addDays(dayOf(start), 1));
+    final overnight = end != null && end.isAfter(midnight);
     await (_db.update(_db.timeEntries)..where((t) => t.id.equals(id))).write(
       TimeEntriesCompanion(
         issueId: Value(issue.id),
@@ -92,11 +120,21 @@ class EntryService {
         activityName: Value(activityName),
         comment: Value(comment.trim()),
         startAt: Value(start),
-        endAt: Value(end),
+        endAt: Value(overnight ? midnight : end),
         status: const Value(EntryStatus.draft),
         error: const Value(null),
       ),
     );
+    if (overnight) {
+      await add(
+        issue: issue,
+        start: midnight,
+        end: end,
+        activityId: activityId,
+        activityName: activityName,
+        comment: comment,
+      );
+    }
     // Rozhodnutie o duplicite platilo pre pôvodné údaje.
     if (e.issueId != issue.id || e.day != dayOf(start)) {
       await (_db.delete(

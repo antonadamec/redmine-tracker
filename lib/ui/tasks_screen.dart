@@ -50,14 +50,18 @@ class _TasksScreenState extends State<TasksScreen> {
     required T? value,
     required void Function(T?) onChanged,
     bool active = false,
+    String? text,
+    Future<void> Function(BuildContext context)? open,
   }) {
     final c = context.c;
     final current =
+        text ??
         options.where((o) => o.$1 == value).firstOrNull?.$2 ??
         (value == null ? all : '…');
     return Builder(
       builder: (context) => TextButton(
         onPressed: () async {
+          if (open != null) return open(context);
           final r = await pick<T?>(context, options, selected: value);
           if (r != null) onChanged(r.$1);
         },
@@ -104,6 +108,17 @@ class _TasksScreenState extends State<TasksScreen> {
       (null, 'Všetky'),
       for (final n in list) (n.id, n.name),
     ];
+    final statuses = [
+      ('open', 'Otvorené'),
+      ('closed', 'Zatvorené'),
+      ('*', 'Všetky'),
+      for (final n in s.statuses) ('${n.id}', n.name),
+    ];
+    final chosen = f.status.split('|').toSet();
+    final chosenNames = [
+      for (final (id, name) in statuses)
+        if (chosen.contains(id)) name,
+    ];
     void set({
       Object? project = _keep,
       Object? tracker = _keep,
@@ -142,15 +157,22 @@ class _TasksScreenState extends State<TasksScreen> {
         _filter<String>(
           label: 'Stav',
           all: 'Otvorené',
-          options: [
-            ('open', 'Otvorené'),
-            ('closed', 'Zatvorené'),
-            ('*', 'Všetky'),
-            for (final n in s.statuses) ('${n.id}', n.name),
-          ],
+          options: statuses,
           value: f.status,
+          text: chosenNames.isEmpty ? '…' : chosenNames.join(', '),
           active: f.status != '*',
-          onChanged: (v) => set(status: v),
+          onChanged: (_) {},
+          open: (context) => pickMany<String>(
+            context,
+            statuses,
+            selected: chosen,
+            multiple: (v) => !IssueFilter.statusGroups.contains(v),
+            onTap: (v) {
+              final next = s.filter.toggleStatus(v);
+              set(status: next);
+              return next.split('|').toSet();
+            },
+          ),
         ),
         _filter<int>(
           label: 'Priorita',
@@ -239,6 +261,7 @@ class _TasksScreenState extends State<TasksScreen> {
                           NewIssueDialog(search: s),
                         );
                         if (issue == null) return;
+                        app.noticeIssue = issue.id;
                         app.notice.value =
                             'Úloha #${issue.id} je v Redmine vytvorená.';
                         await app.db.rememberIssue(issue.ref);

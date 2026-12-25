@@ -72,6 +72,64 @@ void main() {
     expect(app.workedOn(day), 60 + 25);
   });
 
+  test('záznam z doterajšieho trackera má čas a čistý komentár', () async {
+    redmine
+      ..addTime(issue: 101, day: '2026-12-16', hours: .5)
+      ..addTime(
+        issue: 102,
+        day: '2026-12-16',
+        hours: 1,
+        comment: 'rmapp:Ukážka;12:30:00-13:30:00',
+      )
+      ..addTime(
+        issue: 101,
+        day: '2026-12-16',
+        hours: 2,
+        comment: 'rmapp:Ráno;08:00:00-10:00:00',
+      );
+    await connect();
+    await app.refresh();
+    await app.reload();
+    final rows = app.rowsFor(day);
+    expect(rows.map((r) => r.comment), ['Ráno', 'Ukážka', '']);
+    expect(rows.map((r) => r.tracked?.from), [480, 750, null]);
+    expect(AppController.untimed(rows), 30);
+    await app.startIssue(issueB, like: rows[1]);
+    expect(app.timer.running!.comment, 'Ukážka');
+  });
+
+  test('predvolená aktivita', () async {
+    redmine.intercept = (r) =>
+        r.url.path == '/enumerations/time_entry_activities.json'
+        ? FakeRedmine.json({
+            'time_entry_activities': [
+              {'id': 9, 'name': 'Vývoj', 'active': true},
+              {'id': 12, 'name': 'Standard work', 'active': true},
+            ],
+          })
+        : null;
+    await add(8, 30, issueB);
+    await connect();
+    await app.startIssue(issueA);
+    expect(app.timer.running!.activityId, 12);
+    expect(app.timer.running!.activityName, 'Standard work');
+    // Pokračovanie v zázname si nechá jeho aktivitu.
+    await app.reload();
+    await app.startIssue(issueB, like: app.rowsFor(day).first);
+    expect(app.timer.running!.activityId, 9);
+    await app.saveSettings((s) => s.activityId = 9);
+    await app.startIssue(issueA);
+    expect(app.timer.running!.activityId, 9);
+  });
+
+  test('adresa úlohy v prehliadači', () async {
+    expect(app.issueUrl(101), isNull);
+    app.settings.url = 'https://redmine.example.com/podadresar/';
+    app.openIssue(101);
+    expect(desktop.opened, 'https://redmine.example.com/podadresar/issues/101');
+    expect(app.issueUrl(0), isNull);
+  });
+
   test('možná duplicita sa ráta raz, po rozhodnutí podľa voľby', () async {
     redmine.addTime(issue: 101, day: '2026-12-16', hours: 1);
     await connect();

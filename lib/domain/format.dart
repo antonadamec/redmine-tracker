@@ -75,12 +75,16 @@ int? parseDuration(String input) {
 
 /// Čas dňa `9:05`, `9.05` alebo `9`. Vráti minúty od polnoci alebo null.
 int? parseClock(String input) {
-  final m = RegExp(r'^(\d{1,2})(?:[:.](\d{2}))?$').firstMatch(input.trim());
+  final m = RegExp(r'^(\d{1,2})(?:[:.](\d{2})?)?$').firstMatch(input.trim());
   if (m == null) return null;
   final h = int.parse(m[1]!), min = int.parse(m[2] ?? '0');
   if (min > 59 || h > 24 || (h == 24 && min > 0)) return null;
   return h * 60 + min;
 }
+
+/// Koniec v minútach od polnoci dňa, keď záznam začal. Koniec pred začiatkom
+/// je nasledujúci deň, `0:00` je polnoc na konci dňa.
+int endAfter(int from, int to) => to < from ? to + 1440 : to;
 
 /// Dátum `16. 12. 2026` (medzery nie sú povinné).
 DateTime? parseSkDate(String input) {

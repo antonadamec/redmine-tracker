@@ -4,6 +4,7 @@ import '../domain/format.dart';
 import '../services/app_controller.dart';
 import '../services/issue_search.dart';
 import '../services/timer_service.dart';
+import 'issue_link.dart';
 import 'overview_screen.dart';
 import 'settings_screen.dart';
 import 'tape.dart';
@@ -174,10 +175,23 @@ class _ShellState extends State<Shell> {
   void _showNotice() {
     final text = app.notice.value;
     if (text == null || !mounted) return;
+    final issue = app.noticeIssue;
+    app.noticeIssue = null;
     app.notice.value = null;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(text)));
+      ..showSnackBar(
+        SnackBar(
+          content: Text(text),
+          persist: false,
+          action: issue == null
+              ? null
+              : SnackBarAction(
+                  label: 'Otvoriť v prehliadači',
+                  onPressed: () => app.openIssue(issue),
+                ),
+        ),
+      );
   }
 
   Future<void> _checkIdle() async {
@@ -329,9 +343,12 @@ class _IdleDialogState extends State<IdleDialog> {
       title: 'Boli ste preč $long',
       width: 560,
       children: [
-        Text(
-          'Časovač na „${issue.label}“ sme zastavili o $since, pri poslednej '
-          'aktivite.',
+        IssueText(
+          issue,
+          before: 'Časovač na „',
+          after:
+              '${issue.isNone ? '' : ' '}${issue.subject}“ sme zastavili o '
+              '$since, pri poslednej aktivite.',
           style: TextStyle(color: context.c.muted),
         ),
         if (sameDay)

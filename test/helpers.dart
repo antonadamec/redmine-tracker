@@ -175,6 +175,7 @@ class FakeRedmine {
         return json({
           'issue_statuses': [
             {'id': 1, 'name': 'Nová'},
+            {'id': 2, 'name': 'Rozpracovaná'},
           ],
         });
       case '/enumerations/issue_priorities.json':

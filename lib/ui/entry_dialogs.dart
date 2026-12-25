@@ -6,8 +6,11 @@ import '../domain/models.dart';
 import '../redmine/redmine_client.dart';
 import '../services/app_controller.dart';
 import '../services/entry_service.dart';
+import 'issue_link.dart';
+import 'masks.dart';
 import 'tape.dart';
 import 'theme.dart';
+import 'time_fields.dart';
 import 'widgets.dart';
 
 /// Výber úlohy: naposledy použité a hľadanie v Redmine.
@@ -25,14 +28,32 @@ class IssueField extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Labeled(
     label,
-    child: PickerBox(
-      value == null || value!.isNone ? 'Vyberte úlohu' : value!.label,
-      muted: value == null || value!.isNone,
-      radius: dialogInner,
-      onTap: () async {
-        final r = await openDialog<IssueRef>(context, const _IssuePicker());
-        if (r != null) onChanged(r);
-      },
+    child: Row(
+      spacing: 8,
+      children: [
+        Expanded(
+          child: PickerBox(
+            value == null || value!.isNone ? 'Vyberte úlohu' : value!.label,
+            muted: value == null || value!.isNone,
+            radius: dialogInner,
+            onTap: () async {
+              final r = await openDialog<IssueRef>(
+                context,
+                const _IssuePicker(),
+              );
+              if (r != null) onChanged(r);
+            },
+          ),
+        ),
+        if (value != null && !value!.isNone)
+          AppButton.icon(
+            Icons.open_in_new_rounded,
+            tooltip: 'Otvoriť úlohu v prehliadači',
+            height: 42,
+            radius: dialogInner,
+            onPressed: () => AppScope.read(context).openIssue(value!.id),
+          ),
+      ],
     ),
   );
 }
@@ -156,12 +177,10 @@ class IssueLabel extends StatelessWidget {
         overflow: TextOverflow.ellipsis,
         style: semi.copyWith(fontSize: 14, height: 1.3),
       ),
-      Text(
-        issue.project.isEmpty
-            ? '#${issue.id}'
-            : '#${issue.id}, ${issue.project}',
+      IssueText(
+        issue,
+        after: issue.project.isEmpty ? '' : ', ${issue.project}',
         maxLines: 1,
-        overflow: TextOverflow.ellipsis,
         style: TextStyle(fontSize: 13, height: 1.35, color: context.c.muted),
       ),
     ],
@@ -199,8 +218,10 @@ class _EntryDialogState extends State<EntryDialog> {
           ),
         );
     final end = e == null ? start.add(const Duration(hours: 1)) : e.endAt;
-    date = TextEditingController(text: skDate(start));
-    from = TextEditingController(text: clock(start));
+    date = TextEditingController(text: fieldDate(start));
+    from = TextEditingController(
+      text: fieldClock(minuteOfDay(start, dayOf(start))),
+    );
     to = TextEditingController(text: end == null ? '' : _endClock(start, end));
     length = TextEditingController(
       text: end == null ? '' : hm(end.difference(start).inMinutes),
@@ -212,14 +233,12 @@ class _EntryDialogState extends State<EntryDialog> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     final e = entry;
-    if (e != null) {
-      issue ??= app.issueRef(e.issueId);
-      activity ??= e.activityId;
-    }
+    activity ??= e?.activityId ?? app.defaultActivity?.id;
+    if (e != null) issue ??= app.issueRef(e.issueId);
   }
 
   String _endClock(DateTime start, DateTime end) =>
-      dayOf(end) == dayOf(start) ? clock(end) : '24:00';
+      fieldClock(minuteOfDay(end, dayOf(start)));
 
   @override
   void dispose() {
@@ -231,12 +250,40 @@ class _EntryDialogState extends State<EntryDialog> {
 
   void _syncLength() {
     final a = parseClock(from.text), b = parseClock(to.text);
-    if (a != null && b != null && b > a) length.text = hm(b - a);
+    if (a != null && b != null && b != a) length.text = hm(endAfter(a, b) - a);
+    setState(() {});
   }
 
   void _syncEnd() {
     final a = parseClock(from.text), n = parseDuration(length.text);
-    if (a != null && n != null && a + n <= 1440) to.text = hm(a + n);
+    if (a != null && n != null && n > 0 && n < 1440) {
+      final end = a + n;
+      to.text = fieldClock(end > 1440 ? end - 1440 : end);
+    }
+    setState(() {});
+  }
+
+  /// Koniec v minútach od začiatku dňa, po polnoci viac ako 1440.
+  int? get _end {
+    final a = parseClock(from.text), b = parseClock(to.text);
+    return running || a == null || b == null || a == b ? null : endAfter(a, b);
+  }
+
+  /// Na čo upozorniť pri písaní a znova pred uložením.
+  List<String> get _warnings {
+    final day = parseSkDate(date.text), a = parseClock(from.text);
+    final end = _end;
+    if (day == null || a == null) return const [];
+    final minutes = running
+        ? DateTime.now().difference(atMinute(day, a)).inMinutes
+        : (end ?? a) - a;
+    return [
+      if (end != null && end > 1440)
+        'Záznam prechádza cez polnoc, skončí ${skDate(addDays(day, 1))} '
+            'o ${hm(end - 1440)}. Uloží sa ako dva záznamy: '
+            '${hm(a)}–24:00 a 0:00–${hm(end - 1440)}.',
+      if (minutes > 12 * 60) 'Trvanie ${hm(minutes)} je dlhšie ako 12 hodín.',
+    ];
   }
 
   Future<void> _save() async {
@@ -245,13 +292,16 @@ class _EntryDialogState extends State<EntryDialog> {
     final problem = issue == null || (entry == null && issue!.isNone)
         ? 'Vyberte úlohu.'
         : day == null
-        ? 'Dátum napíšte v tvare 16. 12. 2026.'
-        : a == null || (!running && b == null)
-        ? 'Čas napíšte v tvare 9:55.'
-        : !running && b! <= a
-        ? 'Koniec musí byť po začiatku.'
+        ? 'Opravte dátum, napríklad 16. 12. 2026.'
+        : a == null || a == 1440 || (!running && b == null)
+        ? 'Opravte čas, napríklad 09:55.'
+        : !running && b == a
+        ? 'Začiatok a koniec sú rovnaké.'
         : null;
     if (problem != null) return setState(() => error = problem);
+    setState(() => error = null);
+    final warnings = _warnings;
+    if (warnings.isNotEmpty && !await _confirmTime(context, warnings)) return;
     // Sekundy bežiaceho časovača sa zachovajú, ak sa začiatok nezmenil.
     final e = entry;
     var start = atMinute(day!, a!);
@@ -265,7 +315,7 @@ class _EntryDialogState extends State<EntryDialog> {
         await app.entries.add(
           issue: issue!,
           start: start,
-          end: atMinute(day, b!),
+          end: atMinute(day, endAfter(a, b!)),
           activityId: activity,
           activityName: name,
           comment: comment.text,
@@ -275,7 +325,7 @@ class _EntryDialogState extends State<EntryDialog> {
           e.id,
           issue: issue!,
           start: start,
-          end: running ? null : atMinute(day, b!),
+          end: running ? null : atMinute(day, endAfter(a, b!)),
           activityId: activity,
           activityName: name,
           comment: comment.text,
@@ -334,40 +384,42 @@ class _EntryDialogState extends State<EntryDialog> {
         if (error != null) WarningBox(error!),
         IssueField(value: issue, onChanged: (v) => setState(() => issue = v)),
         Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           spacing: 12,
           children: [
             Expanded(
               flex: 4,
-              child: AppField(
+              child: DateField(
                 controller: date,
-                label: 'Dátum',
                 radius: dialogInner,
+                onChanged: (_) => setState(() {}),
               ),
             ),
             Expanded(
               flex: 3,
-              child: AppField(
+              child: ClockField(
                 controller: from,
                 label: 'Od',
                 radius: dialogInner,
-                onChanged: (_) => running ? null : _syncEnd(),
+                onChanged: (_) => running ? setState(() {}) : _syncEnd(),
               ),
             ),
             if (!running) ...[
               Expanded(
                 flex: 3,
-                child: AppField(
+                child: ClockField(
                   controller: to,
-                  label: 'Do',
+                  label: (_end ?? 0) > 1440 ? 'Do (ďalší deň)' : 'Do',
+                  after: () => parseClock(from.text),
+                  overnight: true,
                   radius: dialogInner,
                   onChanged: (_) => _syncLength(),
                 ),
               ),
               Expanded(
                 flex: 3,
-                child: AppField(
+                child: LengthField(
                   controller: length,
-                  label: 'Trvanie',
                   radius: dialogInner,
                   onChanged: (_) => _syncEnd(),
                 ),
@@ -375,6 +427,7 @@ class _EntryDialogState extends State<EntryDialog> {
             ],
           ],
         ),
+        for (final w in _warnings) TimeWarning(w),
         AppSelect<int>(
           label: 'Aktivita',
           radius: dialogInner,
@@ -401,6 +454,61 @@ class _EntryDialogState extends State<EntryDialog> {
     );
   }
 }
+
+/// Nenápadné upozornenie, ktoré ešte nie je chyba.
+class TimeWarning extends StatelessWidget {
+  const TimeWarning(this.text, {super.key});
+  final String text;
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    return Semantics(
+      liveRegion: true,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 8,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 1),
+            child: Icon(
+              Icons.warning_amber_rounded,
+              size: 18,
+              color: c.warning,
+            ),
+          ),
+          Expanded(
+            child: Text(text, style: TextStyle(fontSize: 14, color: c.warning)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+Future<bool> _confirmTime(BuildContext context, List<String> warnings) async =>
+    await openDialog<bool>(
+      context,
+      Builder(
+        builder: (context) => AppDialog(
+          title: 'Uložiť tento čas?',
+          width: 480,
+          actions: [
+            const Spacer(),
+            dialogButton(
+              'Späť na úpravy',
+              onPressed: () => Navigator.pop(context, false),
+            ),
+            dialogButton(
+              'Áno, uložiť',
+              kind: Kind.primary,
+              onPressed: () => Navigator.pop(context, true),
+            ),
+          ],
+          children: [for (final w in warnings) TimeWarning(w)],
+        ),
+      ),
+    ) ??
+    false;
 
 Future<bool> confirmDelete(BuildContext context, int count) async =>
     await openDialog<bool>(
@@ -443,7 +551,7 @@ class _SplitDialogState extends State<SplitDialog> {
   late final int a = minuteOfDay(e.startAt, e.day);
   late final int b = minuteOfDay(e.endAt!, e.day);
   late int cut = a + (b - a) ~/ 2;
-  late final at = TextEditingController(text: hm(cut));
+  late final at = TextEditingController(text: fieldClock(cut));
   late final comments = [
     TextEditingController(text: e.comment),
     TextEditingController(text: e.comment),
@@ -534,7 +642,7 @@ class _SplitDialogState extends State<SplitDialog> {
           alignment: Alignment.centerLeft,
           child: SizedBox(
             width: 160,
-            child: AppField(
+            child: ClockField(
               controller: at,
               label: 'Rozdeliť o',
               radius: dialogInner,
@@ -612,8 +720,8 @@ class SubmitDialog extends StatelessWidget {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
-                              r.issue.label,
+                            IssueText(
+                              r.issue,
                               style: semi.copyWith(fontSize: 14),
                             ),
                             Text(
@@ -723,7 +831,7 @@ class DuplicateDialog extends StatelessWidget {
                     Text(hm(minutes), style: display(24)),
                   ],
                 ),
-                Text(row.issue.label, style: const TextStyle(fontSize: 14)),
+                IssueText(row.issue, style: const TextStyle(fontSize: 14)),
                 Text(
                   comment.isEmpty ? 'Bez komentára' : comment,
                   style: TextStyle(fontSize: 14, color: c.muted),
@@ -766,7 +874,7 @@ class DuplicateDialog extends StatelessWidget {
               box(
                 'Z Redmine, ID ${r.id}',
                 r.minutes,
-                r.comment,
+                row.remoteComment,
                 Icons.lock_outline_rounded,
               ),
             ],

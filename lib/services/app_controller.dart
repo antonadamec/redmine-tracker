@@ -11,6 +11,7 @@ import '../domain/balance.dart';
 import '../domain/format.dart';
 import '../domain/holidays.dart';
 import '../domain/models.dart';
+import '../domain/tracker_comment.dart';
 import '../firebase/firebase_client.dart';
 import '../platform/desktop.dart';
 import '../redmine/redmine_client.dart';
@@ -26,7 +27,7 @@ enum RowState { draft, running, failed, verifying, duplicate, sent, external }
 
 /// Jeden riadok v prehľade: lokálny záznam, záznam z Redmine, alebo oboje.
 class DayRow {
-  const DayRow({
+  DayRow({
     required this.state,
     required this.issue,
     required this.minutes,
@@ -50,7 +51,13 @@ class DayRow {
   bool get locked => state == RowState.sent || state == RowState.external;
   bool get selectable => state == RowState.draft || state == RowState.failed;
   String get activity => entry?.activityName ?? remote?.activityName ?? '';
-  String get comment => entry?.comment ?? remote?.comment ?? '';
+  String get comment => entry?.comment ?? remoteComment;
+
+  /// Čas od–do a čistý text, ak záznam zapísal doterajší tracker.
+  late final TrackerComment? tracked = remote == null
+      ? null
+      : TrackerComment.parse(remote!.comment);
+  String get remoteComment => tracked?.text ?? remote?.comment ?? '';
   int? get redmineId => entry?.redmineId ?? remote?.id;
 }
 
@@ -63,6 +70,9 @@ class Settings {
   bool closeToTray = true;
   String hotkey = 'Ctrl+Alt+T';
   bool countDrafts = true;
+
+  /// Aktivita nových záznamov. null = „Standard work“, ak ju Redmine má.
+  int? activityId;
 
   /// Prvý mesiac, od ktorého sa zostatok prenáša. null = neprenáša sa.
   DateTime? carryFrom;
@@ -125,6 +135,9 @@ class AppController extends ChangeNotifier {
 
   /// Krátka správa v spodnej časti okna.
   final notice = ValueNotifier<String?>(null);
+
+  /// Úloha, ktorú správa ponúkne otvoriť.
+  int? noticeIssue;
 
   /// Mení sa každú sekundu, kým časovač beží.
   final ticker = ValueNotifier<int>(0);
@@ -306,6 +319,15 @@ class AppController extends ChangeNotifier {
     ];
   }
 
+  String? issueUrl(int id) => settings.url.isEmpty || id <= 0
+      ? null
+      : '${settings.url.replaceFirst(RegExp(r'/+$'), '')}/issues/$id';
+
+  void openIssue(int id) {
+    final url = issueUrl(id);
+    if (url != null) desktop.openUrl(url);
+  }
+
   Future<void> toggleFavorite(IssueRef issue) async {
     final on = !isFavorite(issue.id);
     await db.rememberIssue(issue);
@@ -362,17 +384,24 @@ class AppController extends ChangeNotifier {
       );
     }
     rows.sort((a, b) => a.entry!.startAt.compareTo(b.entry!.startAt));
-    final external = [
-      for (final r in _remote.values)
-        if (r.day == day && (!_linked.contains(r.id) || _movedHere(r)))
-          DayRow(
-            remote: r,
-            issue: issueRef(r.issueId, r.project),
-            day: day,
-            minutes: r.minutes,
-            state: RowState.external,
-          ),
-    ]..sort((a, b) => a.remote!.id.compareTo(b.remote!.id));
+    final external =
+        [
+          for (final r in _remote.values)
+            if (r.day == day && (!_linked.contains(r.id) || _movedHere(r)))
+              DayRow(
+                remote: r,
+                issue: issueRef(r.issueId, r.project),
+                day: day,
+                minutes: r.minutes,
+                state: RowState.external,
+              ),
+        ]..sort((a, b) {
+          // Bez času idú na koniec.
+          final byTime = (a.tracked?.from ?? 1440).compareTo(
+            b.tracked?.from ?? 1440,
+          );
+          return byTime != 0 ? byTime : a.remote!.id.compareTo(b.remote!.id);
+        });
     return [...rows, ...external];
   }
 
@@ -386,6 +415,10 @@ class AppController extends ChangeNotifier {
   static int total(Iterable<DayRow> rows, [RowState? state]) => rows
       .where((r) => counted(r) && (state == null || r.state == state))
       .fold(0, (s, r) => s + r.minutes);
+
+  /// Minúty z Redmine, pri ktorých sa nevie, kedy počas dňa boli.
+  static int untimed(Iterable<DayRow> rows) =>
+      total(rows.where((r) => r.tracked == null), RowState.external);
 
   int workedOn(DateTime day) =>
       rowsFor(day)
@@ -488,21 +521,31 @@ class AppController extends ChangeNotifier {
 
   // ---- časovač
 
+  Named? get defaultActivity =>
+      activities.where((a) => a.id == settings.activityId).firstOrNull ??
+      activities
+          .where((a) => a.name.trim().toLowerCase() == 'standard work')
+          .firstOrNull;
+
   /// S [like] prevezme aktivitu a komentár z existujúceho záznamu.
   Future<void> startIssue(IssueRef issue, {DayRow? like}) async {
-    // Aktivita sa preberie z posledného záznamu úlohy, inak z posledného
-    // záznamu vôbec.
+    // Bez predvolenej aktivity sa preberie z posledného záznamu úlohy, inak
+    // z posledného záznamu vôbec.
     final past = _entries.where((e) => e.activityId != null).toList()
       ..sort((a, b) => a.startAt.compareTo(b.startAt));
     final last =
         past.where((e) => e.issueId == issue.id).lastOrNull ?? past.lastOrNull;
+    final same = like?.entry?.activityId ?? like?.remote?.activityId;
+    final activity = same != null
+        ? Named(same, like!.activity)
+        : defaultActivity ??
+              (last == null
+                  ? null
+                  : Named(last.activityId!, last.activityName));
     await timer.start(
       issue,
-      activityId:
-          like?.entry?.activityId ??
-          like?.remote?.activityId ??
-          last?.activityId,
-      activityName: like?.activity ?? last?.activityName ?? '',
+      activityId: activity?.id,
+      activityName: activity?.name ?? '',
       comment: like?.comment ?? '',
     );
   }
@@ -567,6 +610,7 @@ class AppController extends ChangeNotifier {
       ..closeToTray = p['closeToTray'] != 'false'
       ..hotkey = p['hotkey'] ?? 'Ctrl+Alt+T'
       ..countDrafts = p['countDrafts'] != 'false'
+      ..activityId = int.tryParse(p['activityId'] ?? '')
       ..carryFrom = p['carryFrom'] == null
           ? null
           : parseIsoDay(p['carryFrom']!);
@@ -615,6 +659,7 @@ class AppController extends ChangeNotifier {
       ('closeToTray', '${s.closeToTray}'),
       ('hotkey', s.hotkey),
       ('countDrafts', '${s.countDrafts}'),
+      ('activityId', s.activityId?.toString()),
       ('carryFrom', s.carryFrom == null ? null : isoDay(s.carryFrom!)),
       ('filter', jsonEncode(s.filter)),
     ]) {

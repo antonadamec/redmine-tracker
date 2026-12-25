@@ -105,8 +105,21 @@ class IssueFilter {
 
   final int? projectId, trackerId, priorityId;
 
-  /// `open`, `closed`, `*` alebo ID stavu.
+  /// `open`, `closed`, `*` alebo ID stavov oddelené `|`, napríklad `1|3`.
   final String status;
+
+  static const statusGroups = {'open', 'closed', '*'};
+
+  /// Skupina sa vyberá sama, jednotlivé stavy sa dajú kombinovať.
+  String toggleStatus(String value) {
+    if (statusGroups.contains(value)) return value;
+    final ids = {
+      for (final s in status.split('|'))
+        if (!statusGroups.contains(s)) s,
+    };
+    if (!ids.remove(value)) ids.add(value);
+    return ids.isEmpty ? 'open' : ids.join('|');
+  }
 
   /// `me`, `!*` (nepriradené), ID používateľa alebo null (všetci).
   final String? assignee;

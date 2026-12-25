@@ -11,8 +11,10 @@ import '../domain/models.dart';
 import '../redmine/redmine_client.dart';
 import '../services/app_controller.dart';
 import '../services/entry_service.dart';
+import 'masks.dart';
 import 'sync_settings.dart';
 import 'theme.dart';
+import 'time_fields.dart';
 import 'widgets.dart';
 
 enum _Tab { general, fund, sync }
@@ -30,7 +32,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget build(BuildContext context) {
     final columns = switch (tab) {
       _Tab.general => const [
-        [_ConnectionCard(), _ThemeCard()],
+        [_ConnectionCard(), _ActivityCard(), _ThemeCard()],
         [_IdleCard(), _WindowsCard()],
       ],
       _Tab.fund => const [
@@ -253,6 +255,30 @@ class _ConnectionCardState extends State<_ConnectionCard> {
   }
 }
 
+class _ActivityCard extends StatelessWidget {
+  const _ActivityCard();
+  @override
+  Widget build(BuildContext context) {
+    final app = AppScope.of(context);
+    return _Section('Predvolená aktivita', [
+      AppSelect<int>(
+        placeholder: app.activities.isEmpty
+            ? 'Aktivity sa načítajú po pripojení na Redmine'
+            : 'Podľa posledného záznamu',
+        options: [for (final a in app.activities) (a.id, a.name)],
+        value: app.defaultActivity?.id,
+        onChanged: (v) => app.saveSettings((s) => s.activityId = v),
+      ),
+      const SizedBox(height: 10),
+      Text(
+        'Dostane ju každý nový záznam. Pri pokračovaní v existujúcom zázname '
+        'ostane jeho aktivita.',
+        style: _hint(context),
+      ),
+    ]);
+  }
+}
+
 class _ThemeCard extends StatelessWidget {
   const _ThemeCard();
   @override
@@ -470,7 +496,7 @@ class _FundCardState extends State<_FundCard> {
     for (final m in app.currentFund?.week ?? List.filled(7, 0))
       TextEditingController(text: hm(m)),
   ];
-  late final from = TextEditingController(text: skDate(monthOf(app.today)));
+  late final from = TextEditingController(text: fieldDate(monthOf(app.today)));
   String? error;
 
   @override
@@ -531,8 +557,8 @@ class _FundCardState extends State<_FundCard> {
         spacing: 12,
         children: [
           SizedBox(
-            width: 150,
-            child: AppField(controller: from, label: 'Platí od'),
+            width: 170,
+            child: DateField(controller: from, label: 'Platí od'),
           ),
           AppButton(
             'Uložiť fond',
@@ -675,14 +701,8 @@ class _HolidayDialogState extends State<_HolidayDialog> {
       dialogButton('Pridať', kind: Kind.primary, onPressed: _save),
     ],
     children: [
-      AppField(
-        controller: date,
-        label: 'Dátum',
-        hint: '31. 12. 2026',
-        error: error,
-        radius: dialogInner,
-        autofocus: true,
-      ),
+      if (error != null) WarningBox(error!),
+      DateField(controller: date, radius: dialogInner, autofocus: true),
       AppField(controller: name, label: 'Názov', radius: dialogInner),
     ],
   );

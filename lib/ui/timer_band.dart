@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../domain/format.dart';
 import '../domain/models.dart';
 import '../services/app_controller.dart';
+import 'issue_link.dart';
 import 'tape.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -68,12 +69,13 @@ class TimerBand extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       spacing: 3,
                       children: [
-                        Text(
-                          issue == null
+                        IssueText(
+                          issue ?? IssueRef.none,
+                          after: issue == null
                               ? 'Vyberte úlohu a spustite časovač'
-                              : issue.label,
+                              : null,
+                          linkColor: c.bandSent,
                           maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
                           style: semi.copyWith(
                             fontSize: 18,
                             color: Colors.white,
@@ -116,7 +118,7 @@ class TimerBand extends StatelessWidget {
               DayTape(
                 segments: segments,
                 hours: tapeHours(segments),
-                external: AppController.total(rows, RowState.external),
+                external: AppController.untimed(rows),
                 onBand: true,
               ),
             ],

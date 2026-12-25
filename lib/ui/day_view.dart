@@ -9,6 +9,7 @@ import '../services/app_controller.dart';
 import '../services/submit_service.dart';
 import 'absence_dialog.dart';
 import 'entry_dialogs.dart';
+import 'issue_link.dart';
 import 'overview_screen.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -449,19 +450,24 @@ class _Group extends StatelessWidget {
           )
         else
           const SizedBox(),
-        e == null
-            ? Text('bez času', style: TextStyle(fontSize: 14, color: c.muted))
-            : Text(
-                '${clock(e.startAt)}–${e.endAt == null ? 'teraz' : _end(r)}',
-                style: numeric.copyWith(fontSize: 14),
-              ),
+        if (e != null)
+          Text(
+            '${clock(e.startAt)}–${e.endAt == null ? 'teraz' : _end(r)}',
+            style: numeric.copyWith(fontSize: 14),
+          )
+        else if (r.tracked case final t?)
+          Text(
+            '${_clockOf(t.from)}–${_clockOf(t.to)}',
+            style: numeric.copyWith(fontSize: 14),
+          )
+        else
+          Text('bez času', style: TextStyle(fontSize: 14, color: c.muted)),
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              r.issue.label,
+            IssueText(
+              r.issue,
               maxLines: 1,
-              overflow: TextOverflow.ellipsis,
               style: semi.copyWith(fontSize: 14, height: 1.3),
             ),
             if (note.isNotEmpty)
@@ -547,6 +553,8 @@ class _Group extends StatelessWidget {
       ),
     };
   }
+
+  String _clockOf(int minute) => hm(minute > 1440 ? minute - 1440 : minute);
 
   String _end(DayRow r) => dayOf(r.entry!.endAt!) == dayOf(r.entry!.startAt)
       ? clock(r.entry!.endAt!)

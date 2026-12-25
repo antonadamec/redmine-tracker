@@ -4,33 +4,58 @@ import 'package:material_ui/material_ui.dart';
 
 import '../domain/format.dart';
 import '../services/app_controller.dart';
+import 'issue_link.dart';
 import 'theme.dart';
 
-enum TapeStyle { sent, draft, running, away }
+enum TapeStyle { sent, external, draft, running, away }
 
 class TapeSegment {
-  const TapeSegment(this.from, this.to, this.style, [this.label = '']);
+  const TapeSegment(
+    this.from,
+    this.to,
+    this.style, [
+    this.label = '',
+    this.issueId = 0,
+  ]);
 
   /// Minúty od polnoci.
   final int from, to;
   final TapeStyle style;
   final String label;
+
+  /// Pri úlohe je popis odkazom na ňu.
+  final int issueId;
 }
 
-/// Úseky dňa: plné = v Redmine, šrafované = na odoslanie, oranžové = beží.
+/// Úseky dňa: plné = odoslané, obrys = z Redmine, šrafované = na odoslanie,
+/// oranžové = beží.
 List<TapeSegment> tapeOf(Iterable<DayRow> rows, DateTime now) => [
   for (final r in rows)
-    if (r.entry case final e?)
+    if (r.entry case final e?) ...[
       if (!r.missing)
         () {
           final from = minuteOfDay(e.startAt, r.day);
           final to = minuteOfDay(e.endAt ?? now, r.day);
-          return TapeSegment(from, max(from, to), switch (r.state) {
-            RowState.running => TapeStyle.running,
-            RowState.sent => TapeStyle.sent,
-            _ => TapeStyle.draft,
-          }, r.issue.isNone ? 'bez úlohy' : '${r.issue.id}');
+          return TapeSegment(
+            from,
+            max(from, to),
+            switch (r.state) {
+              RowState.running => TapeStyle.running,
+              RowState.sent => TapeStyle.sent,
+              _ => TapeStyle.draft,
+            },
+            r.issue.isNone ? 'bez úlohy' : '${r.issue.id}',
+            r.issue.id,
+          );
         }(),
+    ] else if (r.tracked case final t?)
+      TapeSegment(
+        t.from,
+        min(t.to, 1440),
+        TapeStyle.external,
+        r.issue.isNone ? 'bez úlohy' : '${r.issue.id}',
+        r.issue.id,
+      ),
 ];
 
 /// Rozsah hodín, do ktorého sa zmestia všetky úseky (bežne 7 až 18).
@@ -82,12 +107,15 @@ class DayTape extends StatelessWidget {
       };
       Widget? label;
       if (s.label.isNotEmpty && width > 64 && height > 24) {
-        label = Text(
-          s.label,
-          maxLines: 1,
-          overflow: TextOverflow.clip,
-          style: semi.copyWith(fontSize: 13, color: fg, height: 1.2),
-        );
+        final style = semi.copyWith(fontSize: 13, color: fg, height: 1.2);
+        label = s.issueId > 0
+            ? IssueLink(s.issueId, text: s.label, style: style, color: fg)
+            : Text(
+                s.label,
+                maxLines: 1,
+                overflow: TextOverflow.clip,
+                style: style,
+              );
         if (s.style == TapeStyle.draft) {
           label = Container(
             color: track,
@@ -95,7 +123,7 @@ class DayTape extends StatelessWidget {
             child: label,
           );
         }
-        if (s.style == TapeStyle.sent) {
+        if (s.style == TapeStyle.sent || s.style == TapeStyle.external) {
           label = Row(
             mainAxisSize: MainAxisSize.min,
             spacing: 4,
@@ -115,6 +143,7 @@ class DayTape extends StatelessWidget {
             borderRadius: radius,
             border: switch (s.style) {
               TapeStyle.draft => Border.all(color: hatch),
+              TapeStyle.external => Border.all(color: sent),
               TapeStyle.away => Border.all(color: muted),
               _ => null,
             },

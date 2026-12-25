@@ -6,7 +6,9 @@ import '../domain/format.dart';
 import '../domain/models.dart';
 import '../services/app_controller.dart';
 import '../services/entry_service.dart';
+import 'masks.dart';
 import 'theme.dart';
+import 'time_fields.dart';
 import 'widgets.dart';
 
 enum _Mode { day, part, range }
@@ -26,11 +28,11 @@ class _AbsenceDialogState extends State<AbsenceDialog> {
   late int type = old?.typeId ?? app.absenceTypes.first.id;
   late AbsenceEffect effect = old?.effect ?? _typeEffect;
   late final int _from = old?.fromMinute ?? 480;
-  late final date = TextEditingController(text: skDate(widget.day));
-  late final last = TextEditingController(text: skDate(widget.day));
-  late final from = TextEditingController(text: hm(_from));
+  late final date = TextEditingController(text: fieldDate(widget.day));
+  late final last = TextEditingController(text: fieldDate(widget.day));
+  late final from = TextEditingController(text: fieldClock(_from));
   late final to = TextEditingController(
-    text: hm(_from + (old?.minutes ?? 180)),
+    text: fieldClock(_from + (old?.minutes ?? 180)),
   );
   late final length = TextEditingController(text: hm(old?.minutes ?? 180));
   late final note = TextEditingController(text: old?.note ?? '');
@@ -55,7 +57,7 @@ class _AbsenceDialogState extends State<AbsenceDialog> {
 
   void _syncEnd() {
     final a = parseClock(from.text), n = parseDuration(length.text);
-    if (a != null && n != null && a + n <= 1440) to.text = hm(a + n);
+    if (a != null && n != null && a + n <= 1440) to.text = fieldClock(a + n);
     setState(() {});
   }
 
@@ -69,6 +71,16 @@ class _AbsenceDialogState extends State<AbsenceDialog> {
     }
     if (b.isBefore(a) || b.difference(a).inDays > 366) {
       return setState(() => error = 'Posledný deň musí byť po prvom.');
+    }
+    if (mode == _Mode.part &&
+        (parseClock(from.text) == null || parseClock(to.text) == null)) {
+      return setState(() => error = 'Opravte čas, napríklad 09:55.');
+    }
+    if (mode == _Mode.part &&
+        parseClock(from.text)! + (_minutes ?? 0) != parseClock(to.text)) {
+      return setState(
+        () => error = 'Koniec musí byť po začiatku v ten istý deň.',
+      );
     }
     if (mode == _Mode.part && (_minutes ?? 0) < 1) {
       return setState(() => error = 'Trvanie napíšte v tvare 3:00.');
@@ -203,11 +215,12 @@ class _AbsenceDialogState extends State<AbsenceDialog> {
         onChanged: (v) => setState(() => mode = v),
       ),
       Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         spacing: 12,
         children: [
           Expanded(
             flex: 4,
-            child: AppField(
+            child: DateField(
               controller: date,
               label: mode == _Mode.range ? 'Prvý deň' : 'Dátum',
               radius: dialogInner,
@@ -217,7 +230,7 @@ class _AbsenceDialogState extends State<AbsenceDialog> {
           if (mode == _Mode.range)
             Expanded(
               flex: 4,
-              child: AppField(
+              child: DateField(
                 controller: last,
                 label: 'Posledný deň',
                 radius: dialogInner,
@@ -226,7 +239,7 @@ class _AbsenceDialogState extends State<AbsenceDialog> {
           if (mode == _Mode.part) ...[
             Expanded(
               flex: 3,
-              child: AppField(
+              child: ClockField(
                 controller: from,
                 label: 'Od',
                 radius: dialogInner,
@@ -235,8 +248,9 @@ class _AbsenceDialogState extends State<AbsenceDialog> {
             ),
             Expanded(
               flex: 3,
-              child: AppField(
+              child: ClockField(
                 controller: to,
+                after: () => parseClock(from.text),
                 label: 'Do',
                 radius: dialogInner,
                 onChanged: (_) => _syncLength(),
@@ -244,9 +258,8 @@ class _AbsenceDialogState extends State<AbsenceDialog> {
             ),
             Expanded(
               flex: 3,
-              child: AppField(
+              child: LengthField(
                 controller: length,
-                label: 'Trvanie',
                 radius: dialogInner,
                 onChanged: (_) => _syncEnd(),
               ),
