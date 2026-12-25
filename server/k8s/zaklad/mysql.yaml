@@ -1,0 +1,118 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: tracker-mysql
+  labels: &labels
+    app.kubernetes.io/name: redmine-tracker
+    app.kubernetes.io/component: mysql
+spec:
+  serviceName: tracker-mysql
+  replicas: 1
+  selector:
+    matchLabels: *labels
+  template:
+    metadata:
+      labels: *labels
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: mysql
+          image: mysql:8.4
+          ports:
+            - name: mysql
+              containerPort: 3306
+          env:
+            - name: MYSQL_DATABASE
+              value: tracker
+            - name: MYSQL_USER
+              value: tracker
+            - name: MYSQL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: tracker
+                  key: db-password
+            - name: MYSQL_RANDOM_ROOT_PASSWORD
+              value: "yes"
+            - name: MYSQL_ROOT_HOST
+              value: localhost
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 100m
+              memory: 512Mi
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/mysql
+              # Disk môže mať v koreni lost+found, MySQL chce prázdny priečinok.
+              subPath: mysql
+          # Cez TCP: počas prvej prípravy databáza počúva len na sockete.
+          startupProbe:
+            exec: &ping
+              command: [mysqladmin, ping, -h, 127.0.0.1, --silent]
+            periodSeconds: 3
+            timeoutSeconds: 5
+            failureThreshold: 100
+          readinessProbe:
+            exec: *ping
+            timeoutSeconds: 5
+          livenessProbe:
+            exec: *ping
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 5
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests:
+            storage: 5Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: tracker-mysql
+  labels:
+    app.kubernetes.io/name: redmine-tracker
+    app.kubernetes.io/component: mysql
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: redmine-tracker
+    app.kubernetes.io/component: mysql
+  ports:
+    - name: mysql
+      port: 3306
+---
+# K databáze sa dostane len server.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: tracker-mysql
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: redmine-tracker
+      app.kubernetes.io/component: mysql
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: redmine-tracker
+              app.kubernetes.io/component: server
+      ports:
+        - port: 3306

@@ -5,16 +5,18 @@ na Windows, kontá, firmy a administrácia. Laravel a MySQL v Dockeri.
 
 ## Spustenie
 
-Treba Docker s Compose.
+Treba Docker s Compose. Z repozitára stačí súbor `compose.yaml`:
 
 ```sh
-cd server
-docker compose up -d --build
+mkdir tracker && cd tracker
+curl -fLO https://raw.githubusercontent.com/antonadamec/redmine-tracker/main/server/compose.yaml
+docker compose up -d
 docker compose logs app        # vypíše inštalačný kód
 ```
 
-Prvé zostavenie trvá niekoľko minút, lebo sa zostavuje aj web trackera. Potrebuje celý
-repozitár, nielen priečinok `server`, a asi 2 GB pamäte.
+Hotový obraz je pre procesory x86-64. Na inom, alebo s vlastnými úpravami, si ho zostavíte
+z celého repozitára: `cd server && docker compose up -d --build`. Trvá to niekoľko minút
+a treba asi 2 GB pamäte. Do Kubernetes vedie [vlastný postup](#kubernetes).
 
 Otvorte `http://localhost:8080`. Sprievodca si vypýta kód z konzoly a založí správcu
 servera s jeho firmou. Kód platí raz a najviac 24 hodín, nový vypíše
@@ -24,7 +26,7 @@ nedá. Heslo databázy aj šifrovací kľúč si server pri prvom spustení vytv
 ### Vlastná adresa a https
 
 Server počúva len na počítači, na ktorom beží, a https sám nerobí. Pred neho patrí
-reverzná proxy. Verejnú adresu zapíšte do súboru `server/.env`:
+reverzná proxy. Verejnú adresu zapíšte do súboru `.env` vedľa `compose.yaml`:
 
 ```sh
 TRACKER_URL=https://tracker.priklad.sk
@@ -48,7 +50,7 @@ trvalo otvorené spojenie, ktorým sa zariadenia hneď dozvedia o zmene. V nginx
 | `TRACKER_URL` | Verejná adresa. Odkazy a pozvánky vedú na ňu. |
 | `TRACKER_LISTEN` | Kde server počúva, predvolene `127.0.0.1:8080`. |
 | `TRUSTED_PROXIES` | Adresy proxy, ktorým server verí. Pri https predvolene súkromné siete. |
-| `APP_KEY` | Vlastný šifrovací kľúč namiesto vytvoreného. |
+| `TRACKER_VERSION` | Verzia obrazu, napríklad `0.9.0`. Predvolene najnovšia. |
 
 ### Záloha
 
@@ -60,7 +62,62 @@ docker compose exec db sh -c 'mysqldump --no-tablespaces -utracker -p"$(cat /run
 docker compose exec app cat /data/app.key > app.key
 ```
 
-Aktualizácia: `git pull` a `docker compose up -d --build`. Databáza sa upraví sama.
+### Aktualizácia
+
+```sh
+docker compose pull app
+docker compose up -d
+```
+
+Kto si obraz zostavuje, spustí `git pull` a `docker compose up -d --build`. Databáza sa
+upraví sama. Vrátiť sa na staršiu verziu sa dá len zo zálohy, preto ju pred aktualizáciou
+spravte.
+
+## Kubernetes
+
+Vzor je v priečinku [k8s/priklad](k8s/priklad). Nasadí server, vlastnú MySQL s 5 GB diskom
+a ingress. Treba cluster s ingress kontrolérom a predvolenou triedou úložiska.
+
+1. Skopírujte si oba súbory z `k8s/priklad` do vlastného priečinka. Adresu
+   `tracker.priklad.sk` zmeňte v oboch a `../zaklad` nahraďte adresou z komentára.
+2. Vytvorte menný priestor a tajomstvo s heslom databázy a šifrovacím kľúčom:
+
+   ```sh
+   kubectl create namespace tracker
+   kubectl -n tracker create secret generic tracker \
+     --from-literal=db-password="$(openssl rand -hex 24)" \
+     --from-literal=app-key="base64:$(openssl rand -base64 32)"
+   ```
+
+3. Pripravte certifikát v tajomstve `tracker-tls`, alebo ho nechajte vybaviť cert-manager
+   podľa komentára v `ingress.yaml`.
+4. Nasaďte ho a prečítajte si inštalačný kód:
+
+   ```sh
+   kubectl apply -k .
+   kubectl -n tracker rollout status deploy/tracker
+   kubectl -n tracker logs deploy/tracker
+   ```
+
+- **Server beží v jednej kópii.** Oznamy o zmenách rozosiela z vlastnej pamäte, druhá kópia
+  by o nich nevedela. Pri aktualizácii preto na chvíľu vypadne, appky medzitým merajú ďalej.
+- **Aktualizácia:** zmeňte `newTag` aj `ref` a znova spustite `kubectl apply -k .`.
+- **Vlastná MySQL:** do `literals` pridajte `DB_HOST`, prípadne `DB_DATABASE`
+  a `DB_USERNAME`, a jej heslo dajte do tajomstva. Pribalená databáza sa odstráni cez
+  `patches` s `$patch: delete`.
+- **Proxy pred serverom** nesmie zdržiavať `/.well-known/mercure`, rovnako ako vyššie.
+  Traefik funguje bez nastavovania.
+- **Prístup k databáze** má podľa sieťového pravidla len server. Platí to iba v clustri,
+  ktorého sieť pravidlá `NetworkPolicy` podporuje.
+- **Tajomstvo si odložte.** Heslo si databáza zapamätá pri prvom spustení, neskoršia zmena
+  v tajomstve ho nezmení. Bez `app-key` sa šifrované údaje nedajú prečítať.
+
+Záloha:
+
+```sh
+kubectl -n tracker exec tracker-mysql-0 -- sh -c 'mysqldump --no-tablespaces -utracker -p"$MYSQL_PASSWORD" tracker' > zaloha.sql
+kubectl -n tracker get secret tracker -o jsonpath='{.data.app-key}' | base64 -d > app.key
+```
 
 ## Meranie času
 
@@ -125,16 +182,13 @@ vyžadujú https.
 | Správca firmy | Zamestnanci, roly, pozvánky, kľúč a nastavenia svojej firmy. Heslo a overenie obnoví len kontu, ktoré patrí iba do nej. |
 | Správca servera | Registrácia, zoznam firiem, pozastavenie firmy, povolené vnútorné adresy a firma ponúknutá pri prihlásení. Dovnútra cudzej firmy nevidí. |
 
-Z konzoly (`docker compose exec app php artisan …`):
+Z konzoly (`docker compose exec app php artisan …`, v Kubernetes
+`kubectl -n tracker exec deploy/tracker -- php artisan …`):
 
 | Príkaz | |
 | --- | --- |
 | `tracker:heslo e-mail` | Odkaz na nové heslo, s `--bez-2fa` vypne aj overenie. |
 | `tracker:spravca e-mail` | Pridá správcu servera, s `--odobrat` ho odoberie. |
-
-## Čo príde ďalej
-
-Kubernetes a hotový obraz na stiahnutie.
 
 ## Vývoj
 

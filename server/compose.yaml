@@ -4,10 +4,11 @@ name: redmine-tracker
 
 services:
   app:
+    image: ghcr.io/antonadamec/redmine-tracker-server:${TRACKER_VERSION:-latest}
+    # Len pre up --build a keď sa obraz nedá stiahnuť. Treba celý repozitár.
     build:
       context: ..
       dockerfile: server/Dockerfile
-    image: redmine-tracker-server
     restart: unless-stopped
     ports:
       # Bez https patrí server len na tento počítač. Von ho pustí reverzná proxy.

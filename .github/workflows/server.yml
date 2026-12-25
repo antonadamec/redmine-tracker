@@ -28,11 +28,15 @@ permissions:
 
 concurrency:
   group: server-${{ github.event_name }}-${{ github.head_ref || github.ref_name }}
-  cancel-in-progress: true
+  # Rozbehnuté zverejnenie obrazu sa neprerušuje.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 defaults:
   run:
     working-directory: server
+
+env:
+  IMAGE: ghcr.io/antonadamec/redmine-tracker-server
 
 jobs:
   test:
@@ -79,3 +83,62 @@ jobs:
         run: curl -fsS -o /dev/null http://localhost:8080/tracker/main.dart.js
       - if: failure()
         run: docker compose logs
+      # Ten istý obraz a vzorové nasadenie v skutočnom Kubernetes.
+      - name: Kubernetes
+        run: |
+          docker compose down -v
+          version=$(sed -n 's/^version: *\([0-9.]*\).*/\1/p' ../pubspec.yaml)
+          kind create cluster --wait 120s
+          docker tag "$IMAGE:latest" "$IMAGE:$version"
+          kind load docker-image "$IMAGE:$version"
+          kubectl create namespace tracker
+          kubectl -n tracker create secret generic tracker \
+            --from-literal=db-password="$(openssl rand -hex 24)" \
+            --from-literal=app-key="base64:$(openssl rand -base64 32)"
+          cp -r k8s/priklad k8s/skuska
+          sed -i "s/newTag: .*/newTag: \"$version\"/" k8s/skuska/kustomization.yaml
+          kubectl apply -k k8s/skuska
+          kubectl -n tracker rollout status deploy/tracker --timeout=300s
+          kubectl -n tracker logs deploy/tracker | grep -q "Inštalačný kód: "
+      - name: K databáze sa cudzí pod nedostane
+        run: |
+          kubectl -n tracker exec deploy/tracker -- php -r 'exit(@fsockopen("tracker-mysql", 3306, $e, $m, 5) ? 0 : 1);'
+          kubectl -n tracker create deployment cudzi --image="$IMAGE:$(sed -n 's/^version: *\([0-9.]*\).*/\1/p' ../pubspec.yaml)" -- sleep 600
+          kubectl -n tracker rollout status deploy/cudzi --timeout=60s
+          kubectl -n tracker exec deploy/cudzi -- php -r 'exit(@fsockopen("tracker-mysql", 3306, $e, $m, 5) ? 1 : 0);'
+      - if: failure()
+        run: kubectl -n tracker get pods -o wide && kubectl -n tracker logs --all-containers --prefix -l app.kubernetes.io/name=redmine-tracker
+
+  # Nová verzia v pubspec.yaml na vetve main = nový obraz. Vydaná verzia sa
+  # už neprepíše.
+  image:
+    needs: [test, compose]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: write
+    # Dve zlúčenia tesne po sebe sa nesmú pretekať o značku latest.
+    concurrency: server-image
+    steps:
+      - uses: actions/checkout@v7
+      - name: Prihlásenie do registra
+        env:
+          TOKEN: ${{ github.token }}
+        run: echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Zostavenie a zverejnenie
+        run: |
+          version=$(sed -n 's/^version: *\([0-9.]*\).*/\1/p' ../pubspec.yaml)
+          if docker manifest inspect "$IMAGE:$version" >/dev/null 2>&1; then
+            echo "::notice::Obraz $version už je zverejnený."
+            exit 0
+          fi
+          docker build -f Dockerfile \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.version=$version" \
+            -t "$IMAGE:$version" -t "$IMAGE:latest" ..
+          # Číslo verzie ide posledné: podľa neho sa pozná hotové zverejnenie.
+          docker push "$IMAGE:latest"
+          docker push "$IMAGE:$version"

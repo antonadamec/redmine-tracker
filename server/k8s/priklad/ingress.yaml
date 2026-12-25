@@ -1,0 +1,24 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: tracker
+  # Ak certifikáty vybavuje cert-manager:
+  # annotations:
+  #   cert-manager.io/cluster-issuer: letsencrypt
+spec:
+  # Podľa clustra, vypíše ho kubectl get ingressclass. Bez neho sa použije predvolený.
+  # ingressClassName: traefik
+  tls:
+    - hosts: [tracker.priklad.sk]
+      secretName: tracker-tls
+  rules:
+    - host: tracker.priklad.sk
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: tracker
+                port:
+                  name: http
