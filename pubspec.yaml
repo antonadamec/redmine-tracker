@@ -1,0 +1,50 @@
+name: redmine_tracker
+description: "Trackovanie času nad Redmine"
+publish_to: 'none'
+version: 0.2.0
+
+environment:
+  sdk: ^3.14.4
+
+dependencies:
+  drift: ^2.36.0
+  ffi: ^2.2.0
+  flutter:
+    sdk: flutter
+  flutter_secure_storage: ^11.2.0
+  http: ^1.7.0
+  material_ui: ^1.1.0
+  nativeapi: ^0.6.3
+  nativeapi_flutter: ^0.6.3
+  path: ^1.9.1
+  path_provider: ^2.1.7
+  sqlite3: ^3.9.4
+  win32: ^6.4.0
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  drift_dev: ^2.36.0
+  build_runner: ^2.17.2
+  fake_async: ^1.3.3
+  integration_test:
+    sdk: flutter
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/icons/
+    - assets/fonts/OFL.txt
+  fonts:
+    - family: Red Hat Text
+      fonts:
+        - asset: assets/fonts/RedHatText_400Regular.ttf
+          weight: 400
+        - asset: assets/fonts/RedHatText_600SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/RedHatText_700Bold.ttf
+          weight: 700
+    - family: Red Hat Display
+      fonts:
+        - asset: assets/fonts/RedHatDisplay_700Bold.ttf
+          weight: 700

@@ -1,0 +1,123 @@
+name: Windows
+
+on:
+  push:
+    branches: [main, "claude/**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.event_name }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  build:
+    # Vetvy claude/** sa už skontrolovali pri pushi.
+    if: github.event_name == 'push' || !startsWith(github.head_ref, 'claude/')
+    runs-on: windows-latest
+    timeout-minutes: 45
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.50.4
+          cache: true
+      - id: version
+        shell: bash
+        run: |
+          echo "version=$(sed -n 's/^version: *\([0-9.]*\).*/\1/p' pubspec.yaml)" >> "$GITHUB_OUTPUT"
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+      - name: Skutočná appka na Windows
+        run: flutter test integration_test -d windows
+      # Ďalšie kroky idú aj po chybe skúšky, aby bolo naraz vidieť všetko.
+      - run: flutter build windows --release
+        if: ${{ !cancelled() }}
+      - name: Knižnice Visual C++ k appke
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
+          $crt = Get-ChildItem "$vs\VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT" -Directory | Sort-Object FullName | Select-Object -Last 1
+          foreach ($f in 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') {
+            Copy-Item "$($crt.FullName)\$f" build\windows\x64\runner\Release
+          }
+      - name: Inštalátor
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          choco install innosetup --no-progress -y
+          $iscc = Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup*\ISCC.exe", "$env:ProgramFiles\Inno Setup*\ISCC.exe" -ErrorAction SilentlyContinue | Select-Object -Last 1
+          & $iscc.FullName "/DAppVersion=${{ steps.version.outputs.version }}" "/DSource=$pwd\build\windows\x64\runner\Release" installer\redmine_tracker.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Skúšobná inštalácia a spustenie
+        timeout-minutes: 5
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: installer\check.ps1
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: snimka
+          path: build/screenshot.png
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: instalator
+          path: build/installer/*.exe
+          if-no-files-found: error
+
+  # Synchronizácia a pravidlá databázy proti skutočnému emulátoru Firebase.
+  firebase:
+    if: github.event_name == 'push' || !startsWith(github.head_ref, 'claude/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 25
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.50.4
+          cache: true
+      - run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libx11-dev libxi-dev
+      - run: flutter pub get
+      - run: dart run tool/firebase/write_rules.dart
+      - name: Testy synchronizácie
+        working-directory: tool/firebase
+        env:
+          FIREBASE_EMULATOR: 1
+        run: >
+          npx --yes firebase-tools@16 emulators:exec --project demo-tracker
+          "cd ../.. && flutter test test/device_sync_test.dart"
+
+  # Nová verzia v pubspec.yaml na vetve main = nové vydanie.
+  release:
+    needs: [build, firebase]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push' && needs.build.outputs.version != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: v${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: instalator
+      - run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "$TAG už je vydaná."
+            exit 0
+          fi
+          gh release create "$TAG" RedmineTracker-*-setup.exe \
+            --target "$GITHUB_SHA" --title "Redmine Tracker ${TAG#v}" --generate-notes
