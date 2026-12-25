@@ -1,0 +1,20 @@
+# Vzor vlastného nasadenia. Skopírujte si oba súbory k sebe, upravte adresu
+# a spustite kubectl apply -k .
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: tracker
+resources:
+  # Mimo tohto repozitára:
+  # https://github.com/antonadamec/redmine-tracker//server/k8s/zaklad?ref=v0.9.0
+  - ../zaklad
+  - ingress.yaml
+images:
+  # Konkrétna verzia, aby sa server neaktualizoval sám pri reštarte.
+  - name: ghcr.io/antonadamec/redmine-tracker-server
+    newTag: "0.9.0"
+configMapGenerator:
+  - name: tracker
+    behavior: merge
+    literals:
+      # Rovnaká adresa ako v ingress.yaml.
+      - TRACKER_URL=https://tracker.priklad.sk

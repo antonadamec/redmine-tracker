@@ -116,7 +116,8 @@ sa k údajom v databáze dostane.
 V priečinku [server](server/README.md) je vlastný server pre firmy: kontá, viac firiem,
 administrácia, tracker na webe a synchronizácia. Appka pre Windows sa naň prihlási
 v Nastaveniach na záložke Firemný server a prepína firmy v hornej lište. Netreba k nemu Firebase ani
-CORS. Bez servera funguje appka ako doteraz.
+CORS. Spustí sa cez Docker Compose alebo v Kubernetes z hotového obrazu. Bez servera funguje appka
+ako doteraz.
 
 ## Synchronizácia medzi počítačmi
 

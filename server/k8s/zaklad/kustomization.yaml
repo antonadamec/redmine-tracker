@@ -1,0 +1,12 @@
+# Server a jeho databáza. Vlastné nastavenia patria do samostatného priečinka,
+# vzor je v ../priklad.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - mysql.yaml
+  - server.yaml
+configMapGenerator:
+  - name: tracker
+    literals:
+      - TRACKER_URL=
+      - DB_HOST=tracker-mysql

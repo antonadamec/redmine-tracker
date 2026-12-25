@@ -1,6 +1,8 @@
 {
 	skip_install_trust
 	frankenphp
+	# Oznamy držia spojenie stále otvorené, vypnutie na ne nesmie čakať.
+	grace_period 3s
 }
 
 {$SERVER_NAME::8080} {

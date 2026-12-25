@@ -14,3 +14,4 @@ build
 server/public/tracker
 web/drift_worker.js
 web/sqlite3.wasm
+server/k8s
