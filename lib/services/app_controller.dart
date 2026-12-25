@@ -312,8 +312,13 @@ class AppController extends ChangeNotifier {
   bool isFavorite(int id) => _issues[id]?.favorite ?? false;
 
   List<IssueRef> recent([int limit = 5]) {
-    final used = _issues.values.where((i) => i.lastUsedAt != null).toList()
-      ..sort((a, b) => b.lastUsedAt!.compareTo(a.lastUsedAt!));
+    // Na dovolenke sa časovač nespúšťa.
+    final absent = {for (final t in absenceTypes) ?t.issueId};
+    final used =
+        _issues.values
+            .where((i) => i.lastUsedAt != null && !absent.contains(i.id))
+            .toList()
+          ..sort((a, b) => b.lastUsedAt!.compareTo(a.lastUsedAt!));
     return [
       for (final i in used.take(limit)) IssueRef(i.id, i.subject, i.project),
     ];
@@ -420,10 +425,41 @@ class AppController extends ChangeNotifier {
   static int untimed(Iterable<DayRow> rows) =>
       total(rows.where((r) => r.tracked == null), RowState.external);
 
-  int workedOn(DateTime day) =>
+  Iterable<DayRow> _balanceRows(DateTime day) =>
       rowsFor(day)
-          .where((r) => counted(r) && (settings.countDrafts || r.locked))
+          .where((r) => counted(r) && (settings.countDrafts || r.locked));
+
+  int workedOn(DateTime day) =>
+      _balanceRows(day)
+          .where((r) => absenceTypeOf(r) == null)
           .fold(0, (s, r) => s + r.minutes);
+
+  /// Typ neprítomnosti, ak je čas zapísaný v jeho úlohe. Keď má jednu úlohu
+  /// viac typov, rozhodne názov typu na začiatku komentára.
+  AbsenceType? absenceTypeOf(DayRow r) {
+    final types = absenceTypes.where(
+      (t) => t.issueId != null && t.issueId == r.issue.id,
+    );
+    final text = r.comment.toLowerCase();
+    return types
+            .where((t) => text.startsWith(t.name.toLowerCase()))
+            .firstOrNull ??
+        types.firstOrNull;
+  }
+
+  Future<void> setAbsenceIssue(AbsenceType type, IssueRef? issue) async {
+    if (issue != null) await db.rememberIssue(issue);
+    await (db.update(db.absenceTypes)..where((t) => t.id.equals(type.id)))
+        .write(AbsenceTypesCompanion(issueId: Value(issue?.id)));
+  }
+
+  /// Dĺžka celého dňa neprítomnosti, vo voľný deň podľa pondelka.
+  int fullDay(DateTime day) {
+    final fund = dayBalance(day).baseFund;
+    if (fund > 0) return fund;
+    final monday = _versionFor(day)?.mon ?? 0;
+    return monday > 0 ? monday : 480;
+  }
 
   String? holidayOn(DateTime day) =>
       customHolidays.where((h) => h.day == day).firstOrNull?.name ??
@@ -444,6 +480,9 @@ class AppController extends ChangeNotifier {
       absences: [
         for (final a in absences)
           if (a.day == day) absencePart(a),
+        for (final r in _balanceRows(day))
+          if (absenceTypeOf(r) case final t?)
+            AbsencePart(t.name, r.minutes, t.effect),
       ],
     );
   }
@@ -495,6 +534,43 @@ class AppController extends ChangeNotifier {
     });
     await reload();
   }
+
+  /// Zapíše neprítomnosť ako záznamy na odoslanie do úlohy jej typu.
+  Future<void> logAbsence({
+    required AbsenceType type,
+    required DateTime first,
+    required DateTime last,
+    int? minutes,
+    int? fromMinute,
+    String note = '',
+  }) async {
+    final days = [
+      for (var d = first; !d.isAfter(last); d = addDays(d, 1))
+        if (dayBalance(d).baseFund > 0) d,
+    ];
+    if (days.isEmpty) {
+      throw const UserError('V tomto období nie je žiadny pracovný deň.');
+    }
+    final activity = defaultActivity;
+    await db.transaction(() async {
+      for (final d in days) {
+        final length = minutes ?? dayBalance(d).baseFund;
+        final start = min(fromMinute ?? 480, 1440 - length);
+        await entries.add(
+          issue: issueRef(type.issueId),
+          start: atMinute(d, start),
+          end: atMinute(d, start + length),
+          activityId: activity?.id,
+          activityName: activity?.name ?? '',
+          comment: absenceComment(type, note),
+        );
+      }
+    });
+    await reload();
+  }
+
+  static String absenceComment(AbsenceType type, [String note = '']) =>
+      note.trim().isEmpty ? type.name : '${type.name}: ${note.trim()}';
 
   Future<void> deleteAbsence(int id) =>
       (db.delete(db.absences)..where((a) => a.id.equals(id))).go();

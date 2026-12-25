@@ -6,6 +6,7 @@ import '../domain/format.dart';
 import '../domain/models.dart';
 import '../services/app_controller.dart';
 import '../services/entry_service.dart';
+import 'issue_link.dart';
 import 'masks.dart';
 import 'theme.dart';
 import 'time_fields.dart';
@@ -14,7 +15,15 @@ import 'widgets.dart';
 enum _Mode { day, part, range }
 
 class AbsenceDialog extends StatefulWidget {
-  const AbsenceDialog({super.key, required this.day, this.absence});
+  const AbsenceDialog({
+    super.key,
+    required this.day,
+    this.absence,
+    this.typeId,
+  });
+
+  /// Predvybraný typ novej neprítomnosti.
+  final int? typeId;
   final DateTime day;
   final Absence? absence;
   @override
@@ -25,7 +34,7 @@ class _AbsenceDialogState extends State<AbsenceDialog> {
   late final AppController app = AppScope.read(context);
   late final Absence? old = widget.absence;
   late _Mode mode = old?.minutes == null ? _Mode.day : _Mode.part;
-  late int type = old?.typeId ?? app.absenceTypes.first.id;
+  late int type = old?.typeId ?? widget.typeId ?? app.absenceTypes.first.id;
   late AbsenceEffect effect = old?.effect ?? _typeEffect;
   late final int _from = old?.fromMinute ?? 480;
   late final date = TextEditingController(text: fieldDate(widget.day));
@@ -38,8 +47,13 @@ class _AbsenceDialogState extends State<AbsenceDialog> {
   late final note = TextEditingController(text: old?.note ?? '');
   String? error;
 
-  AbsenceEffect get _typeEffect =>
-      app.absenceTypes.firstWhere((t) => t.id == type).effect;
+  AbsenceType get _type => app.absenceTypes.firstWhere((t) => t.id == type);
+  AbsenceEffect get _typeEffect => _type.effect;
+
+  /// Nová neprítomnosť typu s úlohou sa zapíše do nej, ak to nevypne.
+  bool _toIssue = true;
+  bool get _linked => old == null && _type.issueId != null;
+  bool get _logs => _linked && _toIssue;
 
   @override
   void dispose() {
@@ -86,13 +100,26 @@ class _AbsenceDialogState extends State<AbsenceDialog> {
       return setState(() => error = 'Trvanie napíšte v tvare 3:00.');
     }
     try {
+      final fromMinute = mode == _Mode.part ? parseClock(from.text) : null;
+      if (_logs) {
+        await app.logAbsence(
+          type: _type,
+          first: a,
+          last: b,
+          minutes: _minutes,
+          fromMinute: fromMinute,
+          note: note.text,
+        );
+        if (mounted) Navigator.pop(context);
+        return;
+      }
       await app.saveAbsence(
         replaces: old?.id,
         typeId: type,
         first: a,
         last: b,
         minutes: _minutes,
-        fromMinute: mode == _Mode.part ? parseClock(from.text) : null,
+        fromMinute: fromMinute,
         effect: effect == _typeEffect ? null : effect,
         note: note.text.trim(),
       );
@@ -102,15 +129,19 @@ class _AbsenceDialogState extends State<AbsenceDialog> {
     }
   }
 
+  String get _where => _logs
+      ? 'Pribudne medzi záznamy na odoslanie. Do Redmine odíde, až keď ho '
+            'odošlete.'
+      : 'Ostáva v tomto počítači, do Redmine sa neposiela.';
+
   Widget _preview() {
     final c = context.c;
     final day = parseSkDate(date.text);
     if (day == null || mode == _Mode.range) {
       return Text(
         mode == _Mode.range
-            ? 'Víkendy, sviatky a dni bez fondu sa preskočia. Neprítomnosť '
-                  'ostáva v tomto počítači, do Redmine sa neposiela.'
-            : 'Neprítomnosť ostáva v tomto počítači.',
+            ? 'Víkendy, sviatky a dni bez fondu sa preskočia. $_where'
+            : _where,
         style: TextStyle(fontSize: 14, color: c.muted),
       );
     }
@@ -145,10 +176,7 @@ class _AbsenceDialogState extends State<AbsenceDialog> {
                             'fond ${hm(current.baseFund)}.',
                   style: const TextStyle(fontSize: 14),
                 ),
-                Text(
-                  'Ostáva v tomto počítači, do Redmine sa neposiela.',
-                  style: TextStyle(fontSize: 14, color: c.muted),
-                ),
+                Text(_where, style: TextStyle(fontSize: 14, color: c.muted)),
               ],
             ),
           ),
@@ -204,6 +232,30 @@ class _AbsenceDialogState extends State<AbsenceDialog> {
           effect = _typeEffect;
         }),
       ),
+      if (_linked)
+        Row(
+          spacing: 12,
+          children: [
+            Expanded(
+              child: IssueText(
+                app.issueRef(_type.issueId),
+                before: 'Zapísať do úlohy ',
+                maxLines: 1,
+                style: const TextStyle(fontSize: 14),
+              ),
+            ),
+            Semantics(
+              label: 'Zapísať do úlohy v Redmine',
+              child: Switch(
+                value: _toIssue,
+                onChanged: (v) => setState(() {
+                  _toIssue = v;
+                  effect = _typeEffect;
+                }),
+              ),
+            ),
+          ],
+        ),
       Segmented<_Mode>(
         expand: true,
         options: {
@@ -267,14 +319,20 @@ class _AbsenceDialogState extends State<AbsenceDialog> {
           ],
         ],
       ),
-      AppSelect<AbsenceEffect>(
-        label: 'Vplyv na zostatok',
+      if (!_logs)
+        AppSelect<AbsenceEffect>(
+          label: 'Vplyv na zostatok',
+          radius: dialogInner,
+          options: [for (final e in AbsenceEffect.values) (e, e.label)],
+          value: effect,
+          onChanged: (v) => setState(() => effect = v),
+        ),
+      AppField(
+        controller: note,
+        label: _logs ? 'Komentár' : 'Poznámka',
+        hint: _logs ? _type.name : null,
         radius: dialogInner,
-        options: [for (final e in AbsenceEffect.values) (e, e.label)],
-        value: effect,
-        onChanged: (v) => setState(() => effect = v),
       ),
-      AppField(controller: note, label: 'Poznámka', radius: dialogInner),
       _preview(),
     ],
   );

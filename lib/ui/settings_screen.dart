@@ -11,6 +11,9 @@ import '../domain/models.dart';
 import '../redmine/redmine_client.dart';
 import '../services/app_controller.dart';
 import '../services/entry_service.dart';
+import 'absence_dialog.dart';
+import 'entry_dialogs.dart';
+import 'issue_link.dart';
 import 'masks.dart';
 import 'sync_settings.dart';
 import 'theme.dart';
@@ -714,33 +717,14 @@ class _AbsenceTypesCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
-    final db = app.db;
     return _Section('Neprítomnosti', [
-      for (final t in app.absenceTypes)
-        Container(
-          padding: const EdgeInsets.symmetric(vertical: 5),
-          decoration: BoxDecoration(
-            border: Border(top: BorderSide(color: context.c.line)),
-          ),
-          child: Row(
-            spacing: 8,
-            children: [
-              Expanded(child: Text(t.name, style: semi)),
-              SizedBox(
-                width: 250,
-                child: AppSelect<AbsenceEffect>(
-                  height: 38,
-                  options: [for (final e in AbsenceEffect.values) (e, e.label)],
-                  value: t.effect,
-                  onChanged: (v) =>
-                      (db.update(db.absenceTypes)
-                            ..where((x) => x.id.equals(t.id)))
-                          .write(AbsenceTypesCompanion(effect: Value(v))),
-                ),
-              ),
-            ],
-          ),
-        ),
+      Text(
+        'Keď typu vyberiete úlohu, jeho čas sa bude zapisovať do nej a pôjde '
+        'do Redmine ako bežný záznam.',
+        style: _hint(context),
+      ),
+      const SizedBox(height: 12),
+      for (final t in app.absenceTypes) _AbsenceTypeRow(t),
       const SizedBox(height: 10),
       Align(
         alignment: Alignment.centerLeft,
@@ -752,6 +736,103 @@ class _AbsenceTypesCard extends StatelessWidget {
         ),
       ),
     ]);
+  }
+}
+
+class _AbsenceTypeRow extends StatelessWidget {
+  const _AbsenceTypeRow(this.type);
+  final AbsenceType type;
+
+  @override
+  Widget build(BuildContext context) {
+    final app = AppScope.of(context);
+    final db = app.db;
+    final issue = type.issueId == null ? null : app.issueRef(type.issueId);
+    Future<void> choose() async {
+      final r = await pickIssue(context);
+      if (r != null) await app.setAbsenceIssue(type, r);
+    }
+
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: context.c.line)),
+      ),
+      child: Column(
+        spacing: 4,
+        children: [
+          Row(
+            spacing: 8,
+            children: [
+              Expanded(child: Text(type.name, style: semi)),
+              SizedBox(
+                width: 250,
+                child: AppSelect<AbsenceEffect>(
+                  height: 38,
+                  options: [for (final e in AbsenceEffect.values) (e, e.label)],
+                  value: type.effect,
+                  onChanged: (v) =>
+                      (db.update(db.absenceTypes)
+                            ..where((x) => x.id.equals(type.id)))
+                          .write(AbsenceTypesCompanion(effect: Value(v))),
+                ),
+              ),
+            ],
+          ),
+          Row(
+            children: [
+              if (issue == null)
+                Expanded(
+                  child: Text('Bez úlohy v Redmine', style: _hint(context)),
+                )
+              else
+                Expanded(
+                  child: IssueText(issue, maxLines: 1, style: _hint(context)),
+                ),
+              const SizedBox(width: 8),
+              if (issue == null)
+                AppButton(
+                  'Vybrať úlohu',
+                  kind: Kind.ghost,
+                  height: 34,
+                  onPressed: choose,
+                )
+              else ...[
+                AppButton.icon(
+                  Icons.edit_outlined,
+                  tooltip: 'Vybrať inú úlohu',
+                  height: 34,
+                  onPressed: choose,
+                ),
+                AppButton.icon(
+                  Icons.close_rounded,
+                  tooltip: 'Nezapisovať do úlohy',
+                  height: 34,
+                  onPressed: () => app.setAbsenceIssue(type, null),
+                ),
+              ],
+              const SizedBox(width: 8),
+              AppButton(
+                'Pridať záznam',
+                icon: Icons.add_rounded,
+                height: 34,
+                onPressed: () => openDialog<void>(
+                  context,
+                  issue == null
+                      ? AbsenceDialog(day: app.today, typeId: type.id)
+                      : EntryDialog(
+                          day: app.today,
+                          issue: issue,
+                          minutes: app.fullDay(app.today),
+                          text: AppController.absenceComment(type),
+                        ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
   }
 }
 

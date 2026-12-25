@@ -13,6 +13,7 @@ lokálne, do Redmine odíde až po ručnom potvrdení.
 - Koniec môže byť aj nasledujúci deň. Čas cez polnoc sa uloží ako dva záznamy a dĺžku nad
   12 hodín treba potvrdiť.
 - Nečinnosť, zamknutie počítača, uspanie a hibernácia zastavia časovač pri poslednej aktivite.
+- Neprítomnosť sa dá zapisovať do úlohy v Redmine, pri každom type sa volí iná úloha.
 - Denný a mesačný zostatok podľa pracovného fondu, slovenských sviatkov a neprítomností.
 - Voliteľná synchronizácia neodoslaného času a časovača medzi vlastnými počítačmi cez
   vlastnú databázu Firebase.
@@ -76,7 +77,7 @@ flutter build windows --release   # build do build\windows\x64\runner\Release
 Inštalátor (treba [Inno Setup](https://jrsoftware.org/isinfo.php)):
 
 ```sh
-iscc /DAppVersion=0.1.1 /DSource=%CD%\build\windows\x64\runner\Release installer\redmine_tracker.iss
+iscc /DAppVersion=0.2.0 /DSource=%CD%\build\windows\x64\runner\Release installer\redmine_tracker.iss
 ```
 
 Po zmene tabuliek v `lib/data/database.dart` spustite `dart run build_runner build`.

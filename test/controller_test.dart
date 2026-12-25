@@ -98,6 +98,49 @@ void main() {
     expect(app.timer.running!.comment, 'Ukážka');
   });
 
+  test('neprítomnosť zapísaná do úlohy', () async {
+    final base = app.dayBalance(day);
+    AbsenceType type(String name) =>
+        app.absenceTypes.firstWhere((t) => t.name.startsWith(name));
+    for (final name in ['Dovolenka', 'Náhradné']) {
+      await app.setAbsenceIssue(type(name), issueB);
+    }
+    await app.reload();
+    // Od stredy do budúceho pondelka, víkend sa preskočí.
+    await app.logAbsence(
+      type: type('Dovolenka'),
+      first: day,
+      last: addDays(day, 5),
+      note: 'hory',
+    );
+    final all = await db.select(db.timeEntries).get();
+    expect(all, hasLength(4));
+    expect(all.every((e) => e.issueId == 102 && !e.running), isTrue);
+    expect(all.first.comment, 'Dovolenka: hory');
+    expect(all.first.status, EntryStatus.draft);
+    // Neráta sa dvakrát a nie je to odpracovaný čas.
+    final b = app.dayBalance(day);
+    expect((b.worked, b.credited, b.balance), (0, base.baseFund, 0));
+    // Tá istá úloha, iný typ: náhradné voľno zostatok uberie.
+    final next = addDays(day, 1);
+    await app.entries.delete([
+      for (final e in all)
+        if (e.day == next) e.id,
+    ]);
+    await app.logAbsence(type: type('Náhradné'), first: next, last: next);
+    expect(app.dayBalance(next).balance, -base.baseFund);
+    // Hneď po dovolenke sa časovač nesmie ponúknuť na jej úlohe.
+    expect(app.recent().map((i) => i.id), isNot(contains(102)));
+    await expectLater(
+      app.logAbsence(
+        type: type('Dovolenka'),
+        first: DateTime.utc(2026, 12, 19),
+        last: DateTime.utc(2026, 12, 20),
+      ),
+      throwsA(isA<UserError>()),
+    );
+  });
+
   test('predvolená aktivita', () async {
     redmine.intercept = (r) =>
         r.url.path == '/enumerations/time_entry_activities.json'

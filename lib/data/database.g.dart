@@ -2613,8 +2613,19 @@ class $AbsenceTypesTable extends AbsenceTypes
         type: DriftSqlType.string,
         requiredDuringInsert: true,
       ).withConverter<AbsenceEffect>($AbsenceTypesTable.$convertereffect);
+  static const VerificationMeta _issueIdMeta = const VerificationMeta(
+    'issueId',
+  );
   @override
-  List<GeneratedColumn> get $columns => [id, name, effect];
+  late final GeneratedColumn<int> issueId = GeneratedColumn<int>(
+    'issue_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [id, name, effect, issueId];
   @override
   String get aliasedName => _alias ?? actualTableName;
   @override
@@ -2637,6 +2648,12 @@ class $AbsenceTypesTable extends AbsenceTypes
       );
     } else if (isInserting) {
       context.missing(_nameMeta);
+    }
+    if (data.containsKey('issue_id')) {
+      context.handle(
+        _issueIdMeta,
+        issueId.isAcceptableOrUnknown(data['issue_id']!, _issueIdMeta),
+      );
     }
     return context;
   }
@@ -2661,6 +2678,10 @@ class $AbsenceTypesTable extends AbsenceTypes
           data['${effectivePrefix}effect'],
         )!,
       ),
+      issueId: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}issue_id'],
+      ),
     );
   }
 
@@ -2677,10 +2698,14 @@ class AbsenceType extends DataClass implements Insertable<AbsenceType> {
   final int id;
   final String name;
   final AbsenceEffect effect;
+
+  /// Úloha v Redmine, do ktorej sa neprítomnosť zapisuje. null = len lokálne.
+  final int? issueId;
   const AbsenceType({
     required this.id,
     required this.name,
     required this.effect,
+    this.issueId,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -2692,6 +2717,9 @@ class AbsenceType extends DataClass implements Insertable<AbsenceType> {
         $AbsenceTypesTable.$convertereffect.toSql(effect),
       );
     }
+    if (!nullToAbsent || issueId != null) {
+      map['issue_id'] = Variable<int>(issueId);
+    }
     return map;
   }
 
@@ -2700,6 +2728,9 @@ class AbsenceType extends DataClass implements Insertable<AbsenceType> {
       id: Value(id),
       name: Value(name),
       effect: Value(effect),
+      issueId: issueId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(issueId),
     );
   }
 
@@ -2714,6 +2745,7 @@ class AbsenceType extends DataClass implements Insertable<AbsenceType> {
       effect: $AbsenceTypesTable.$convertereffect.fromJson(
         serializer.fromJson<String>(json['effect']),
       ),
+      issueId: serializer.fromJson<int?>(json['issueId']),
     );
   }
   @override
@@ -2725,20 +2757,27 @@ class AbsenceType extends DataClass implements Insertable<AbsenceType> {
       'effect': serializer.toJson<String>(
         $AbsenceTypesTable.$convertereffect.toJson(effect),
       ),
+      'issueId': serializer.toJson<int?>(issueId),
     };
   }
 
-  AbsenceType copyWith({int? id, String? name, AbsenceEffect? effect}) =>
-      AbsenceType(
-        id: id ?? this.id,
-        name: name ?? this.name,
-        effect: effect ?? this.effect,
-      );
+  AbsenceType copyWith({
+    int? id,
+    String? name,
+    AbsenceEffect? effect,
+    Value<int?> issueId = const Value.absent(),
+  }) => AbsenceType(
+    id: id ?? this.id,
+    name: name ?? this.name,
+    effect: effect ?? this.effect,
+    issueId: issueId.present ? issueId.value : this.issueId,
+  );
   AbsenceType copyWithCompanion(AbsenceTypesCompanion data) {
     return AbsenceType(
       id: data.id.present ? data.id.value : this.id,
       name: data.name.present ? data.name.value : this.name,
       effect: data.effect.present ? data.effect.value : this.effect,
+      issueId: data.issueId.present ? data.issueId.value : this.issueId,
     );
   }
 
@@ -2747,46 +2786,53 @@ class AbsenceType extends DataClass implements Insertable<AbsenceType> {
     return (StringBuffer('AbsenceType(')
           ..write('id: $id, ')
           ..write('name: $name, ')
-          ..write('effect: $effect')
+          ..write('effect: $effect, ')
+          ..write('issueId: $issueId')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(id, name, effect);
+  int get hashCode => Object.hash(id, name, effect, issueId);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       (other is AbsenceType &&
           other.id == this.id &&
           other.name == this.name &&
-          other.effect == this.effect);
+          other.effect == this.effect &&
+          other.issueId == this.issueId);
 }
 
 class AbsenceTypesCompanion extends UpdateCompanion<AbsenceType> {
   final Value<int> id;
   final Value<String> name;
   final Value<AbsenceEffect> effect;
+  final Value<int?> issueId;
   const AbsenceTypesCompanion({
     this.id = const Value.absent(),
     this.name = const Value.absent(),
     this.effect = const Value.absent(),
+    this.issueId = const Value.absent(),
   });
   AbsenceTypesCompanion.insert({
     this.id = const Value.absent(),
     required String name,
     required AbsenceEffect effect,
+    this.issueId = const Value.absent(),
   }) : name = Value(name),
        effect = Value(effect);
   static Insertable<AbsenceType> custom({
     Expression<int>? id,
     Expression<String>? name,
     Expression<String>? effect,
+    Expression<int>? issueId,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
       if (name != null) 'name': name,
       if (effect != null) 'effect': effect,
+      if (issueId != null) 'issue_id': issueId,
     });
   }
 
@@ -2794,11 +2840,13 @@ class AbsenceTypesCompanion extends UpdateCompanion<AbsenceType> {
     Value<int>? id,
     Value<String>? name,
     Value<AbsenceEffect>? effect,
+    Value<int?>? issueId,
   }) {
     return AbsenceTypesCompanion(
       id: id ?? this.id,
       name: name ?? this.name,
       effect: effect ?? this.effect,
+      issueId: issueId ?? this.issueId,
     );
   }
 
@@ -2816,6 +2864,9 @@ class AbsenceTypesCompanion extends UpdateCompanion<AbsenceType> {
         $AbsenceTypesTable.$convertereffect.toSql(effect.value),
       );
     }
+    if (issueId.present) {
+      map['issue_id'] = Variable<int>(issueId.value);
+    }
     return map;
   }
 
@@ -2824,7 +2875,8 @@ class AbsenceTypesCompanion extends UpdateCompanion<AbsenceType> {
     return (StringBuffer('AbsenceTypesCompanion(')
           ..write('id: $id, ')
           ..write('name: $name, ')
-          ..write('effect: $effect')
+          ..write('effect: $effect, ')
+          ..write('issueId: $issueId')
           ..write(')'))
         .toString();
   }
@@ -5911,12 +5963,14 @@ typedef $$AbsenceTypesTableCreateCompanionBuilder =
       Value<int> id,
       required String name,
       required AbsenceEffect effect,
+      Value<int?> issueId,
     });
 typedef $$AbsenceTypesTableUpdateCompanionBuilder =
     AbsenceTypesCompanion Function({
       Value<int> id,
       Value<String> name,
       Value<AbsenceEffect> effect,
+      Value<int?> issueId,
     });
 
 final class $$AbsenceTypesTableReferences
@@ -5968,6 +6022,11 @@ class $$AbsenceTypesTableFilterComposer
     builder: (column) => ColumnWithTypeConverterFilters(column),
   );
 
+  ColumnFilters<int> get issueId => $composableBuilder(
+    column: $table.issueId,
+    builder: (column) => ColumnFilters(column),
+  );
+
   Expression<bool> absencesRefs(
     Expression<bool> Function($$AbsencesTableFilterComposer f) f,
   ) {
@@ -6017,6 +6076,11 @@ class $$AbsenceTypesTableOrderingComposer
     column: $table.effect,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<int> get issueId => $composableBuilder(
+    column: $table.issueId,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$AbsenceTypesTableAnnotationComposer
@@ -6036,6 +6100,9 @@ class $$AbsenceTypesTableAnnotationComposer
 
   GeneratedColumnWithTypeConverter<AbsenceEffect, String> get effect =>
       $composableBuilder(column: $table.effect, builder: (column) => column);
+
+  GeneratedColumn<int> get issueId =>
+      $composableBuilder(column: $table.issueId, builder: (column) => column);
 
   Expression<T> absencesRefs<T extends Object>(
     Expression<T> Function($$AbsencesTableAnnotationComposer a) f,
@@ -6089,20 +6156,29 @@ class $$AbsenceTypesTableTableManager
               $$AbsenceTypesTableOrderingComposer($db: db, $table: table),
           createComputedFieldComposer: () =>
               $$AbsenceTypesTableAnnotationComposer($db: db, $table: table),
-          updateCompanionCallback: ({
-            Value<int> id = const Value.absent(),
-            Value<String> name = const Value.absent(),
-            Value<AbsenceEffect> effect = const Value.absent(),
-          }) => AbsenceTypesCompanion(id: id, name: name, effect: effect),
+          updateCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<String> name = const Value.absent(),
+                Value<AbsenceEffect> effect = const Value.absent(),
+                Value<int?> issueId = const Value.absent(),
+              }) => AbsenceTypesCompanion(
+                id: id,
+                name: name,
+                effect: effect,
+                issueId: issueId,
+              ),
           createCompanionCallback:
               ({
                 Value<int> id = const Value.absent(),
                 required String name,
                 required AbsenceEffect effect,
+                Value<int?> issueId = const Value.absent(),
               }) => AbsenceTypesCompanion.insert(
                 id: id,
                 name: name,
                 effect: effect,
+                issueId: issueId,
               ),
           withReferenceMapper: (p0) => p0
               .map(

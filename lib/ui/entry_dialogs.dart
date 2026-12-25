@@ -37,10 +37,7 @@ class IssueField extends StatelessWidget {
             muted: value == null || value!.isNone,
             radius: dialogInner,
             onTap: () async {
-              final r = await openDialog<IssueRef>(
-                context,
-                const _IssuePicker(),
-              );
+              final r = await pickIssue(context);
               if (r != null) onChanged(r);
             },
           ),
@@ -57,6 +54,9 @@ class IssueField extends StatelessWidget {
     ),
   );
 }
+
+Future<IssueRef?> pickIssue(BuildContext context) =>
+    openDialog<IssueRef>(context, const _IssuePicker());
 
 class _IssuePicker extends StatefulWidget {
   const _IssuePicker();
@@ -189,8 +189,20 @@ class IssueLabel extends StatelessWidget {
 
 /// Úprava alebo pridanie záznamu. Od, Do a Trvanie sa dopočítavajú navzájom.
 class EntryDialog extends StatefulWidget {
-  const EntryDialog({super.key, this.entry, required this.day});
+  const EntryDialog({
+    super.key,
+    this.entry,
+    required this.day,
+    this.issue,
+    this.minutes,
+    this.text = '',
+  });
   final Entry? entry;
+
+  /// Predvyplnené hodnoty nového záznamu. S dĺžkou sa začína o 8:00.
+  final IssueRef? issue;
+  final int? minutes;
+  final String text;
   final DateTime day;
   @override
   State<EntryDialog> createState() => _EntryDialogState();
@@ -214,10 +226,17 @@ class _EntryDialogState extends State<EntryDialog> {
         e?.startAt ??
         startOfDay(widget.day).add(
           Duration(
-            hours: widget.day == dayOf(now) && now.hour > 0 ? now.hour - 1 : 8,
+            hours:
+                widget.minutes == null &&
+                    widget.day == dayOf(now) &&
+                    now.hour > 0
+                ? now.hour - 1
+                : 8,
           ),
         );
-    final end = e == null ? start.add(const Duration(hours: 1)) : e.endAt;
+    final end = e == null
+        ? start.add(Duration(minutes: widget.minutes ?? 60))
+        : e.endAt;
     date = TextEditingController(text: fieldDate(start));
     from = TextEditingController(
       text: fieldClock(minuteOfDay(start, dayOf(start))),
@@ -226,7 +245,7 @@ class _EntryDialogState extends State<EntryDialog> {
     length = TextEditingController(
       text: end == null ? '' : hm(end.difference(start).inMinutes),
     );
-    comment = TextEditingController(text: e?.comment ?? '');
+    comment = TextEditingController(text: e?.comment ?? widget.text);
   }
 
   @override
@@ -234,7 +253,7 @@ class _EntryDialogState extends State<EntryDialog> {
     super.didChangeDependencies();
     final e = entry;
     activity ??= e?.activityId ?? app.defaultActivity?.id;
-    if (e != null) issue ??= app.issueRef(e.issueId);
+    issue ??= e == null ? widget.issue : app.issueRef(e.issueId);
   }
 
   String _endClock(DateTime start, DateTime end) =>

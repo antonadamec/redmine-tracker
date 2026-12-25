@@ -130,6 +130,9 @@ class AbsenceTypes extends Table {
   IntColumn get id => integer().autoIncrement()();
   TextColumn get name => text()();
   TextColumn get effect => textEnum<AbsenceEffect>()();
+
+  /// Úloha v Redmine, do ktorej sa neprítomnosť zapisuje. null = len lokálne.
+  IntColumn get issueId => integer().nullable()();
 }
 
 /// Neprítomnosť na jeden deň. Viac dní = viac riadkov.
@@ -203,7 +206,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -264,6 +267,9 @@ class AppDatabase extends _$AppDatabase {
       if (from < 2) {
         await m.createTable(syncBases);
         await m.addColumn(timeEntries, timeEntries.device);
+      }
+      if (from < 3) {
+        await m.addColumn(absenceTypes, absenceTypes.issueId);
       }
     },
     beforeOpen: (_) async {

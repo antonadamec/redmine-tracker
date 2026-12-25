@@ -90,7 +90,9 @@ class MonthView extends StatelessWidget {
   Widget _summary(BuildContext context, AppController app, MonthBalance m) {
     final c = context.c;
     final external = [for (final d in m.days) ...app.rowsFor(d.day)]
-        .where((r) => r.state == RowState.external)
+        .where(
+          (r) => r.state == RowState.external && app.absenceTypeOf(r) == null,
+        )
         .fold(0, (s, r) => s + r.minutes);
     final until = m.balanceDay(app.today);
     final corner = BorderRadius.circular(4);
@@ -240,7 +242,10 @@ class MonthView extends StatelessWidget {
       );
     }
     final rows = app.rowsFor(day);
-    final worked = AppController.total(rows);
+    // Neprítomnosť zapísaná v úlohe má vlastný štítok.
+    final worked = AppController.total(
+      rows.where((r) => app.absenceTypeOf(r) == null),
+    );
     final locked = rows.isNotEmpty && rows.every((r) => r.locked);
     final external = rows.every((r) => r.state == RowState.external);
     final local = AppController.total(rows.where((r) => !r.locked));

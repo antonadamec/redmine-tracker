@@ -24,6 +24,7 @@ void main() {
     await insert(old);
     for (final sql in [
       'DROP TABLE sync_bases',
+      'ALTER TABLE absence_types DROP COLUMN issue_id',
       'ALTER TABLE time_entries DROP COLUMN device',
       'PRAGMA user_version = 1',
     ]) {
@@ -38,5 +39,6 @@ void main() {
     await insert(db);
     expect(await db.select(db.entryChanges).get(), hasLength(2));
     expect(await db.select(db.syncBases).get(), isEmpty);
+    expect((await db.select(db.absenceTypes).get()).first.issueId, isNull);
   });
 }
