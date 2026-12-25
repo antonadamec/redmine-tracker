@@ -230,16 +230,24 @@ class SyncGuideCard extends StatelessWidget {
       ),
       (
         'Pridajte seba',
-        'V záložke „Users“ pridajte používateľa: e-mail a nové heslo len pre '
-            'túto appku, nie heslo k účtu Google.',
+        'Tam isto v záložke „Users“ kliknite na „Add user“ a zadajte e-mail '
+            'a nové heslo len pre túto appku, nie heslo k účtu Google. Rolu '
+            'netreba. „Users and permissions“ v nastaveniach projektu je '
+            'niečo iné, tam nič nepridávajte.',
+        null,
+      ),
+      (
+        'Získajte Web API kľúč',
+        'V nastaveniach projektu („Settings“, „General“) kliknite dole '
+            'v časti „Your apps“ na ikonu webu „</>“. Zadajte ľubovoľný názov '
+            'a potvrďte „Register app“. Kľúč je v zobrazenom kóde pri '
+            '„apiKey“, bez úvodzoviek. Nič sa neinštaluje.',
         null,
       ),
       (
         'Opíšte údaje sem',
-        'Adresa databázy je v záložke „Data“ nad údajmi. Web API kľúč je '
-            'v nastaveniach projektu („Settings“, „General“). Ak ho tam '
-            'nevidíte, v časti „Your apps“ pridajte webovú appku, kľúč je '
-            'v jej nastavení ako „apiKey“.',
+        'Adresa databázy je v „Realtime Database“, záložka „Data“, hore nad '
+            'údajmi. Pridajte kľúč, e-mail a heslo z predošlých krokov.',
         null,
       ),
     ];
