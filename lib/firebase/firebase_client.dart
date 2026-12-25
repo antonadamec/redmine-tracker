@@ -213,6 +213,13 @@ class FirebaseClient {
     queryParameters: {...database.queryParameters, ...query},
   );
 
+  Future<void> _ensureToken() async {
+    final expires = _expires;
+    if (_idToken == null || expires == null || !_now().isBefore(expires)) {
+      await _refresh();
+    }
+  }
+
   Future<http.Response> _call(
     String method,
     String path, {
@@ -220,10 +227,7 @@ class FirebaseClient {
     Map<String, String> headers = const {},
     Object? body,
   }) async {
-    final expires = _expires;
-    if (_idToken == null || expires == null || !_now().isBefore(expires)) {
-      await _refresh();
-    }
+    await _ensureToken();
     Future<http.Response> once() {
       final request = http.Request(
         method,
@@ -275,6 +279,58 @@ class FirebaseClient {
 
   Future<Object?> patch(String path, Map<String, Object?> body) =>
       _call('PATCH', path, body: body).then(_json);
+
+  /// Zmeny uzla hneď, ako nastanú (Server-Sent Events). Prvá udalosť nesie
+  /// celú hodnotu, ďalšie už len to, čo sa zmenilo. Prúd skončí pri výpadku,
+  /// po vypršaní prihlásenia a keď server dlhšie nič nepošle; vtedy ho treba
+  /// otvoriť znova.
+  Stream<Object?> watch(
+    String path, {
+    Duration silence = const Duration(seconds: 75),
+  }) async* {
+    await _ensureToken();
+    final request = http.Request('GET', _uri(path, {'auth': _idToken!}))
+      ..headers['accept'] = 'text/event-stream';
+    final http.StreamedResponse r;
+    try {
+      r = await _http.send(request).timeout(timeout);
+    } catch (_) {
+      throw const FirebaseException('Firebase nie je dostupný.');
+    }
+    if (r.statusCode != 200) {
+      // Nedočítaná odpoveď by držala spojenie.
+      unawaited(r.stream.listen(null).cancel());
+      if (r.statusCode == 401) _expires = null;
+      throw FirebaseException('Databáza odpovedala chybou ${r.statusCode}.');
+    }
+    var event = '';
+    try {
+      // Server posiela keep-alive každých 30 sekúnd.
+      await for (final line
+          in r.stream
+              .timeout(silence)
+              .transform(utf8.decoder)
+              .transform(const LineSplitter())) {
+        if (line.startsWith('event:')) {
+          event = line.substring(6).trim();
+        } else if (line.startsWith('data:')) {
+          switch (event) {
+            case 'put' || 'patch':
+              final j = jsonDecode(line.substring(5));
+              yield j is Map ? j['data'] : null;
+            case 'auth_revoked':
+              _expires = null;
+              return;
+            case 'cancel':
+              return;
+          }
+        }
+      }
+    } catch (_) {
+      // Pôvodná chyba by mohla obsahovať adresu s tokenom.
+      throw const FirebaseException('Spojenie s Firebase sa prerušilo.');
+    }
+  }
 
   /// Či sa dá databáza čítať bez prihlásenia.
   Future<bool> isOpenToAnyone(String path) async {

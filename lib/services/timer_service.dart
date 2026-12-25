@@ -20,6 +20,7 @@ class IdlePeriod {
     required this.start,
     required this.since,
     this.returnedAt,
+    this.parts = const [],
   });
 
   factory IdlePeriod.fromJson(Map<String, dynamic> j) => IdlePeriod(
@@ -30,6 +31,7 @@ class IdlePeriod {
     returnedAt: j['returned'] == null
         ? null
         : DateTime.fromMillisecondsSinceEpoch(j['returned'] as int),
+    parts: [for (final id in j['parts'] as List? ?? const []) id as int],
   );
 
   final int entryId;
@@ -42,12 +44,16 @@ class IdlePeriod {
   /// Kedy sa používateľ vrátil. null = stále je preč.
   final DateTime? returnedAt;
 
+  /// Časti po polnoci, ktoré pri zastavení pribudli k pôvodnému záznamu.
+  final List<int> parts;
+
   IdlePeriod returned(DateTime at) => IdlePeriod(
     entryId: entryId,
     issueId: issueId,
     start: start,
     since: since,
     returnedAt: at,
+    parts: parts,
   );
 
   Map<String, dynamic> toJson() => {
@@ -56,6 +62,7 @@ class IdlePeriod {
     'start': start.millisecondsSinceEpoch,
     'since': since.millisecondsSinceEpoch,
     'returned': returnedAt?.millisecondsSinceEpoch,
+    'parts': parts,
   };
 }
 
@@ -77,6 +84,13 @@ class TimerService extends ChangeNotifier {
 
   /// Či sa zamknutie, uspanie a hibernácia berú ako nečinnosť.
   bool awayCountsAsIdle = true;
+
+  /// Prevezme novinky z iných zariadení skôr, než sa časovač zastaví pre
+  /// nečinnosť. Používateľ mohol medzitým prejsť k inému počítaču.
+  Future<void> Function()? beforeIdle;
+
+  /// Zistená nečinnosť, ktorá čaká na [beforeIdle].
+  ({int entry, DateTime since, bool checked})? _idling;
 
   Entry? _running;
   Entry? get running => _running;
@@ -154,9 +168,9 @@ class TimerService extends ChangeNotifier {
   Future<bool> stop() => _serial(() async {
     final current = await _db.runningEntry();
     if (current == null) return true;
-    final id = await _db.transaction(() => _finish(current, _now()));
+    final ids = await _db.transaction(() => _finish(current, _now()));
     await _reload();
-    return id != null;
+    return ids.isNotEmpty;
   });
 
   /// Zastaví časovač v danom čase, lebo na inom zariadení začal neskorší.
@@ -169,8 +183,22 @@ class TimerService extends ChangeNotifier {
   /// Načíta stav po zmene z iného zariadenia.
   Future<void> refresh() => _serial(() async {
     final before = _running;
-    _running = await _db.runningEntry();
-    if (before != _running) notifyListeners();
+    final running = _running = await _db.runningEntry();
+    final idle = _idle;
+    if (running != null && idle != null) {
+      // Pracuje sa ďalej na inom zariadení, niet o čom rozhodovať. Ak ide
+      // o ten istý záznam, časti oddelené pri zastavení by sa rátali dvakrát.
+      await _db.transaction(() async {
+        if (idle.parts.isNotEmpty && running.startAt == idle.start) {
+          await (_db.delete(
+                _db.timeEntries,
+              )..where((e) => e.id.isIn(idle.parts) & e.status.equals('draft')))
+              .go();
+        }
+        await _saveIdle(null);
+      });
+    }
+    if (before != running || idle != _idle) notifyListeners();
   });
 
   Future<void> resolveIdle(IdleChoice choice) => _serial(() async {
@@ -225,15 +253,34 @@ class TimerService extends ChangeNotifier {
     var changed = before != running;
     // Nečinnosť časovača z iného zariadenia sleduje to zariadenie.
     if (running != null && running.device == null && _idle == null) {
-      if (now.difference(activity) >= idleLimit) {
-        await _stopForIdle(running, activity);
+      final check = beforeIdle;
+      var idling = _idling;
+      if (idling != null && idling.entry != running.id) {
+        idling = _idling = null;
+      }
+      final isIdle = now.difference(activity) >= idleLimit;
+      if (idling != null && idling.checked || isIdle && check == null) {
+        await _stopForIdle(running, idling?.since ?? activity);
+        _idling = null;
         changed = true;
-      } else {
+      } else if (idling == null && isIdle) {
+        _idling = (entry: running.id, since: activity, checked: false);
+        unawaited(
+          check!().catchError((_) {}).whenComplete(() {
+            final i = _idling;
+            if (i != null) {
+              _idling = (entry: i.entry, since: i.since, checked: true);
+            }
+          }),
+        );
+      } else if (idling == null) {
         final beat = _lastBeat;
         if (beat == null || now.difference(beat).inSeconds.abs() >= 30) {
           await _beat(now, activity);
         }
       }
+    } else {
+      _idling = null;
     }
     final idle = _idle;
     if (idle != null &&
@@ -270,14 +317,22 @@ class TimerService extends ChangeNotifier {
   }) async {
     final end = since.isBefore(entry.startAt) ? entry.startAt : since;
     await _db.transaction(() async {
-      final id = await _finish(entry, end, keepEmpty: true);
+      final ids = await _finish(entry, end, keepEmpty: true);
+      // Platí od poslednej aktivity: kto pracoval ďalej na inom zariadení,
+      // toho toto zastavenie neprebije.
+      await (_db.update(
+        _db.entryChanges,
+      )..where((c) => c.uid.equals(entry.uid))).write(
+        EntryChangesCompanion(changedAt: Value(end.millisecondsSinceEpoch)),
+      );
       await _saveIdle(
         IdlePeriod(
-          entryId: id!,
+          entryId: ids.last,
           issueId: entry.issueId,
           start: entry.startAt,
           since: end,
           returnedAt: returnedAt,
+          parts: ids.sublist(1),
         ),
       );
     });
@@ -348,8 +403,9 @@ class TimerService extends ChangeNotifier {
       );
 
   /// Ukončí záznam na celé minúty a rozdelí ho cez polnoc, lebo Redmine
-  /// záznam patrí k jednému dňu. Vráti ID poslednej časti.
-  Future<int?> _finish(
+  /// záznam patrí k jednému dňu. Vráti ID častí, prvá je pôvodný záznam.
+  /// Krátky omyl zmaže a nevráti nič.
+  Future<List<int>> _finish(
     Entry entry,
     DateTime endExact, {
     bool keepEmpty = false,
@@ -363,7 +419,7 @@ class TimerService extends ChangeNotifier {
           await (_db.delete(
             _db.timeEntries,
           )..where((e) => e.id.equals(entry.id))).go();
-          return null;
+          return const [];
         }
         end = start.add(const Duration(minutes: 1));
       }
@@ -382,21 +438,23 @@ class TimerService extends ChangeNotifier {
     )..where((e) => e.id.equals(entry.id))).write(
       TimeEntriesCompanion(startAt: Value(cuts[0]), endAt: Value(cuts[1])),
     );
-    var last = entry.id;
+    final ids = [entry.id];
     for (var i = 1; i < cuts.length - 1; i++) {
-      last = await _db
-          .into(_db.timeEntries)
-          .insert(
-            TimeEntriesCompanion.insert(
-              issueId: entry.issueId,
-              activityId: Value(entry.activityId),
-              activityName: Value(entry.activityName),
-              comment: Value(entry.comment),
-              startAt: cuts[i],
-              endAt: Value(cuts[i + 1]),
+      ids.add(
+        await _db
+            .into(_db.timeEntries)
+            .insert(
+              TimeEntriesCompanion.insert(
+                issueId: entry.issueId,
+                activityId: Value(entry.activityId),
+                activityName: Value(entry.activityName),
+                comment: Value(entry.comment),
+                startAt: cuts[i],
+                endAt: Value(cuts[i + 1]),
+              ),
             ),
-          );
+      );
     }
-    return last;
+    return ids;
   }
 }

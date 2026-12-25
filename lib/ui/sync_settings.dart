@@ -97,10 +97,12 @@ class _SyncCardState extends State<SyncCard> {
           Text('Moje zariadenia', style: display(19)),
           Text(
             on
-                ? 'Neodoslaný čas a bežiaci časovač sú rovnaké na všetkých '
-                      'zariadeniach s týmto prihlásením. Do Redmine sa čas '
-                      'odosiela aj ďalej len ručne.'
-                : 'Neodoslaný čas môže byť rovnaký na všetkých vašich '
+                ? 'Časovač, neodoslaný čas, neprítomnosti, pracovný fond '
+                      'a nastavenia sú rovnaké na všetkých zariadeniach '
+                      's týmto prihlásením, zmeny sa prenášajú hneď. Zvlášť '
+                      'ostáva pripojenie na Redmine, skratka a správanie okna. '
+                      'Do Redmine sa čas odosiela aj ďalej len ručne.'
+                : 'Časovač, čas aj nastavenia môžu byť rovnaké na všetkých vašich '
                       'počítačoch aj na webe. ${app.desktop.isBrowser ? 'Prehliadač môže uložené údaje časom vymazať, preto '
                                 'tu synchronizáciu odporúčame zapnúť.' : 'Ak používate jeden počítač, nechajte polia '
                                 'prázdne, appka funguje aj bez nej.'}',

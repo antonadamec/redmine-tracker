@@ -1,5 +1,8 @@
+import 'dart:js_interop';
+
 import 'package:drift/wasm.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:web/web.dart' as web;
 
 import '../data/database.dart';
 import '../platform/web_desktop.dart';
@@ -38,6 +41,10 @@ Future<void> start(List<String> arguments) async {
       desktop: desktop,
     );
     await app.init();
+    final used = ((web.Event _) => app.usedInBrowser()).toJS;
+    for (final event in ['pointermove', 'pointerdown', 'keydown', 'wheel']) {
+      web.window.addEventListener(event, used);
+    }
     runApp(WideEnough(child: RedmineTrackerApp(app: app)));
   } catch (e) {
     runApp(StartError(e is StateError ? e.message : '$e'));
