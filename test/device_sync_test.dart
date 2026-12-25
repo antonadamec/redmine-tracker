@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:drift/drift.dart' hide isNull, isNotNull;
@@ -30,7 +31,7 @@ class Device {
         httpClient: redmine.client(),
         timeout: const Duration(milliseconds: 300),
       ) {
-    timer = TimerService(db, now: clock, lastInput: clock);
+    timer = TimerService(db, now: clock, lastInput: () => lastInput ?? clock());
     entries = EntryService(db, now: clock);
     sync = DeviceSync(db, timer, client, deviceId: name, deviceName: name);
     submitter = SubmitService(
@@ -42,6 +43,9 @@ class Device {
   }
   final String name;
   final DateTime Function() clock;
+
+  /// null = používateľ práve pracuje
+  DateTime? lastInput;
   final db = memoryDb();
   final FirebaseClient client;
   final RedmineClient redmine;
@@ -288,6 +292,309 @@ void main() {
     await b.sync.sync();
     expect(b.timer.running?.issueId, issueA.id);
     expect(b.timer.running?.device, 'A');
+  });
+
+  test('nečinnosť sleduje zariadenie, na ktorom sa pracuje', () async {
+    await a.timer.start(issueA);
+    await both();
+    expect(b.timer.running?.device, 'A');
+    now = now.add(const Duration(minutes: 5));
+    await b.timer.tick();
+    await b.sync.takeOver();
+    expect(b.timer.running?.device, isNull);
+    await a.sync.sync();
+    expect(a.timer.running?.device, 'B');
+
+    // Na A sa už nepracuje, časovač však beží ďalej.
+    a.lastInput = now;
+    for (var i = 0; i < 6; i++) {
+      now = now.add(const Duration(minutes: 5));
+      await a.timer.tick();
+      await b.timer.tick();
+    }
+    expect(a.timer.running, isNotNull);
+
+    // Zastaví ho až nečinnosť na B.
+    b.lastInput = now;
+    now = now.add(const Duration(minutes: 30));
+    await b.timer.tick();
+    expect(b.timer.running, isNull);
+    expect(b.timer.idle?.since, b.lastInput);
+    await both();
+    expect(a.timer.running, isNull);
+    expect((await a.only).endAt, b.lastInput);
+  });
+
+  test('uspaný počítač po zobudení nezastaví časovač inde', () async {
+    // Skutočný čas, lebo čas zmeny v databáze je tiež skutočný.
+    // Časovač beží od predvčera, zastavenie ho teda rozdelí na časti.
+    final today = DateTime.now();
+    now = DateTime(today.year, today.month, today.day - 2, 22);
+    await a.timer.start(issueA);
+    await a.entries.add(
+      issue: issueA,
+      start: now.subtract(const Duration(hours: 2)),
+      end: now.subtract(const Duration(hours: 1)),
+    );
+    await both();
+    a.lastInput = now.add(const Duration(hours: 5));
+    await b.sync.takeOver();
+
+    // A sa zobudí a bez spojenia ešte nevie, že sa pracuje na B.
+    now = now.add(const Duration(hours: 9));
+    a.timer.awayCountsAsIdle = false; // rozhoduje len lastInput
+    await a.timer.tick();
+    expect(a.timer.idle, isNotNull);
+    expect(await a.all, hasLength(3));
+    await both(3);
+    for (final d in [a, b]) {
+      expect(d.timer.running?.issueId, issueA.id, reason: d.name);
+      expect(await d.all, hasLength(2), reason: d.name);
+    }
+    expect(a.timer.idle, isNull);
+  });
+
+  test('pred zastavením pre nečinnosť sa overí stav inde', () async {
+    await a.timer.start(issueA);
+    await both();
+    a.timer.beforeIdle = a.sync.sync;
+    a.lastInput = now;
+    await b.sync.takeOver();
+    now = now.add(const Duration(minutes: 30));
+    await a.timer.tick();
+    expect(a.timer.running, isNotNull);
+    await a.sync.sync();
+    await a.timer.tick();
+    expect(a.timer.running?.device, 'B');
+    expect(a.timer.idle, isNull);
+
+    // Keď na B nikto nie je, zastaví sa pri poslednej aktivite.
+    await a.sync.takeOver();
+    final last = a.lastInput = now;
+    await a.timer.tick();
+    now = now.add(const Duration(minutes: 30));
+    await a.timer.tick();
+    await a.sync.sync();
+    await pumpEventQueue();
+    a.lastInput = null;
+    await a.timer.tick();
+    expect(a.timer.running, isNull);
+    expect(a.timer.idle?.since, last);
+  });
+
+  test('neaktuálne zariadenie zastavený časovač neoživí', () async {
+    await a.timer.start(issueA);
+    await both();
+    now = now.add(const Duration(minutes: 5));
+    await a.timer.stop();
+    await a.sync.sync();
+    await b.sync.takeOver();
+    expect(b.timer.running, isNull);
+    await both();
+    expect((await a.only).endAt, now);
+  });
+
+  test('zmenu z iného zariadenia oznámi databáza hneď', () async {
+    await both();
+    final events = StreamIterator(b.sync.remoteChanges);
+    addTearDown(events.cancel);
+    expect(await events.moveNext(), isTrue); // po pripojení
+    await a.timer.start(issueA);
+    await a.sync.sync();
+    expect(await events.moveNext().timeout(const Duration(seconds: 5)), isTrue);
+    await b.sync.sync();
+    expect(b.timer.running?.issueId, issueA.id);
+
+    // Vlastný zápis späť nepríde, najbližšia udalosť je až zmena z A.
+    await b.timer.stop();
+    await b.sync.sync();
+    await a.sync.sync();
+    final next = events.moveNext();
+    var came = false;
+    unawaited(next.then((_) => came = true));
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    expect(came, isFalse);
+    await a.db.setPref('idleMinutes', '25');
+    await a.sync.sync();
+    expect(await next.timeout(const Duration(seconds: 5)), isTrue);
+  });
+
+  group('nastavenia', () {
+    Future<List<Absence>> absences(Device d) =>
+        d.db.select(d.db.absences).get();
+    Future<AbsenceType> type(Device d, String name) => (d.db.select(
+      d.db.absenceTypes,
+    )..where((t) => t.name.equals(name))).getSingle();
+    Future<void> absence(Device d, int day, {int type = 1}) => d.db
+        .into(d.db.absences)
+        .insert(
+          AbsencesCompanion.insert(
+            typeId: type,
+            day: DateTime.utc(2026, 12, day),
+          ),
+        );
+
+    test('prenesie sa všetko, čo nepatrí jednému počítaču', () async {
+      await a.db.rememberIssue(issueA);
+      await (a.db.update(a.db.issues))
+          .write(const IssuesCompanion(favorite: Value(true)));
+      await (a.db.update(a.db.absenceTypes)..where((t) => t.id.equals(1)))
+          .write(AbsenceTypesCompanion(issueId: Value(issueA.id)));
+      await a.db
+          .into(a.db.absenceTypes)
+          .insert(
+            AbsenceTypesCompanion.insert(
+              name: 'Školenie',
+              effect: AbsenceEffect.worked,
+            ),
+          );
+      final own = await type(a, 'Školenie');
+      await absence(a, 21, type: own.id);
+      await a.db
+          .into(a.db.fundVersions)
+          .insert(
+            FundVersionsCompanion.insert(
+              validFrom: DateTime.utc(2026, 12),
+              mon: 450,
+              tue: 450,
+              wed: 450,
+              thu: 450,
+              fri: 360,
+              sat: 0,
+              sun: 0,
+            ),
+          );
+      await a.db
+          .into(a.db.customHolidays)
+          .insert(
+            CustomHolidaysCompanion.insert(
+              day: DateTime.utc(2026, 12, 31),
+              name: 'Firemné voľno',
+            ),
+          );
+      await a.db.setPref('idleMinutes', '25');
+      await a.db.setPref('hotkey', 'Ctrl+Alt+X');
+      await a.db.setPref('url', 'https://redmine.example.com');
+      // Iné ID typov na B, aby sa neprenášali lokálne čísla.
+      await b.db
+          .into(b.db.absenceTypes)
+          .insert(
+            AbsenceTypesCompanion.insert(
+              name: 'Iný',
+              effect: AbsenceEffect.worked,
+            ),
+          );
+      var told = 0;
+      b.sync.onSettings = () async => told++;
+      await both();
+
+      expect(told, 1);
+      expect(await b.db.pref('idleMinutes'), '25');
+      expect(await b.db.pref('hotkey'), isNull);
+      expect(await b.db.pref('url'), isNull);
+      expect((await type(b, 'Dovolenka')).issueId, issueA.id);
+      final issue = await b.db.select(b.db.issues).getSingle();
+      expect((issue.subject, issue.favorite), (issueA.subject, true));
+      expect((await absences(b)).single.typeId, (await type(b, 'Školenie')).id);
+      expect((await b.db.select(b.db.fundVersions).get()).last.fri, 360);
+      expect(await b.db.select(b.db.customHolidays).get(), hasLength(1));
+      expect(await a.db.select(a.db.absenceTypes).get(), hasLength(8));
+
+      // Iný názov úlohy na jednom zariadení nerozbehne prepisovanie.
+      await b.db.rememberIssue(IssueRef(issueA.id, 'Premenovaná', 'P'));
+      expect(await b.sync.hasChanges, isFalse);
+      expect(await a.sync.hasChanges, isFalse);
+    });
+
+    test('zmena aj zmazanie po prvej synchronizácii', () async {
+      await absence(a, 21);
+      await absence(a, 22);
+      await both();
+      expect(await absences(b), hasLength(2));
+      await b.db.delete(b.db.absences).delete((await absences(b)).first);
+      await a.db.setPref('theme', 'dark');
+      await both();
+      expect(await absences(a), hasLength(1));
+      expect(await b.db.pref('theme'), 'dark');
+      await a.db.setPref('theme', 'light');
+      await both();
+      expect(await b.db.pref('theme'), 'light');
+
+      // Zmazaný a znova pridaný deň voľna ostane.
+      Future<void> holiday(String name) => a.db
+          .into(a.db.customHolidays)
+          .insert(
+            CustomHolidaysCompanion.insert(
+              day: DateTime.utc(2026, 12, 31),
+              name: name,
+            ),
+          );
+      await holiday('x');
+      await both();
+      await a.db.delete(a.db.customHolidays).go();
+      await both();
+      expect(await b.db.select(b.db.customHolidays).get(), isEmpty);
+      await holiday('y');
+      await both();
+      expect((await b.db.select(b.db.customHolidays).getSingle()).name, 'y');
+    });
+
+    test('pripojenie druhého počítača nič nezdvojí ani neprepíše', () async {
+      await absence(a, 21);
+      await a.db.setPref('idleMinutes', '25');
+      await a.sync.sync();
+      await absence(b, 21);
+      await absence(b, 22);
+      await b.db.setPref('idleMinutes', '7');
+      await both();
+      for (final d in [a, b]) {
+        expect(await absences(d), hasLength(2), reason: d.name);
+        expect(await d.db.pref('idleMinutes'), '25', reason: d.name);
+      }
+    });
+
+    test('súbežná úprava: platí neskôr odoslaná, zmazanie prehrá', () async {
+      await absence(a, 21);
+      await both();
+      await a.db.setPref('idleMinutes', '20');
+      await b.db.setPref('idleMinutes', '30');
+      await a.db.delete(a.db.absences).go();
+      await b.db
+          .update(b.db.absences)
+          .write(const AbsencesCompanion(note: Value('presun')));
+      await both();
+      for (final d in [a, b]) {
+        expect(await d.db.pref('idleMinutes'), '30', reason: d.name);
+        expect((await absences(d)).single.note, 'presun', reason: d.name);
+      }
+    });
+
+    test('hodnota, ktorej appka nerozumie, nič nepokazí', () async {
+      await both();
+      final uid = a.client.uid;
+      for (final (key, value) in [
+        ('pref-idleMinutes', {'value': 'veľa'}),
+        ('pref-novinka', {'value': 1}),
+        (
+          'absence-x',
+          {
+            'value': {'type': 'neznámy', 'day': '2026-12-21'},
+          },
+        ),
+        ('fund-nie', {'value': '1 2'}),
+        ('type-1', {'value': 5}),
+        ('zle', 3),
+      ]) {
+        await a.client.patch('users/$uid/settings', {key: value});
+      }
+      await a.client.patch('users/$uid/signal', {
+        'settings': {'.sv': 'timestamp'},
+      });
+      await b.sync.sync();
+      expect(await b.db.pref('idleMinutes'), isNull);
+      expect(await b.sync.hasChanges, isFalse);
+      expect((await type(b, 'Dovolenka')).id, 1);
+    });
   });
 
   test('cudzí používateľ záznamy nevidí', () async {

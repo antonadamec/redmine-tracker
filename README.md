@@ -16,8 +16,8 @@ lokálne, do Redmine odíde až po ručnom potvrdení.
 - Neprítomnosť sa dá zapisovať do úlohy v Redmine, pri každom type sa volí iná úloha.
 - Denný a mesačný zostatok podľa pracovného fondu, slovenských sviatkov a neprítomností.
 - Export celého mesiaca do PDF, Excelu a CSV za všetky alebo len za vybrané úlohy.
-- Voliteľná synchronizácia neodoslaného času a časovača medzi vlastnými počítačmi cez
-  vlastnú databázu Firebase.
+- Voliteľná okamžitá synchronizácia časovača, neodoslaného času, neprítomností a nastavení
+  medzi vlastnými počítačmi cez vlastnú databázu Firebase.
 - Webová verzia pre jednotlivca aj pre celú firmu so správou používateľov.
 - Ikona v lište, globálna skratka, spustenie po štarte Windows, svetlý a tmavý režim.
 
@@ -117,9 +117,18 @@ Predvolene je vypnutá a všetko ostáva v počítači. Zapína sa v Nastaveniac
 Synchronizácia, kde je aj návod po krokoch na vytvorenie vlastnej databázy Firebase
 Realtime Database a pravidlá na skopírovanie. Appka v sebe nemá žiadnu databázu ani kľúč.
 
-- Synchronizujú sa záznamy: úloha, čas, aktivita, komentár a stav. Neprítomnosti, pracovný
-  fond a nastavenia ostávajú v každom počítači zvlášť. API kľúč z Redmine sa neposiela.
-- Beží naraz len jeden časovač. Nečinnosť sleduje počítač, na ktorom sa spustil.
+- Synchronizujú sa záznamy (úloha, čas, aktivita, komentár, stav), neprítomnosti a ich typy
+  s úlohami, pracovný fond, vlastné dni voľna, obľúbené úlohy a nastavenia: vzhľad,
+  nečinnosť, predvolená aktivita a výpočet zostatku.
+- V každom počítači zvlášť ostáva adresa a API kľúč Redmine, prihlásenie do Firebase,
+  skratka, lišta, spustenie po štarte a filter úloh.
+- Zmeny prichádzajú hneď cez otvorené spojenie s databázou. Ak vypadne, appka sa pýta každých
+  20 sekúnd a spojenie obnoví.
+- Beží naraz len jeden časovač. Nečinnosť a zamknutie sleduje počítač, na ktorom sa naposledy
+  pracovalo. Prehliadač vidí len prácu vo vlastnej karte: kto pracuje na počítači bez appky
+  pre Windows, nech na karte aspoň raz klikne, časovač potom iný počítač nezastaví.
+- Nastavenia z prvého pripojeného počítača preberú aj ďalšie. Zmena toho istého nastavenia
+  na dvoch miestach naraz: platí neskôr odoslaná.
 - Pri zmene toho istého záznamu na dvoch miestach platí neskoršia úprava, úprava vyhrá nad
   zmazaním a odoslaný záznam sa už nemení.
 - Pred odoslaním do Redmine si počítač záznam obsadí, takže ho nepošlú dva naraz.
@@ -130,6 +139,8 @@ Realtime Database a pravidlá na skopírovanie. Appka v sebe nemá žiadnu datab
 
 ```
 users/{uid}/entries/{uid záznamu}   záznamy, prístup má len ich vlastník
+users/{uid}/settings/{kľúč}         spoločné nastavenia, fond a neprítomnosti
+users/{uid}/signal                  čas poslednej zmeny, zariadenia ho počúvajú
 admins/{uid}: true                  správcovia, prvý sa dopĺňa v konzole Firebase
 members/{uid}                       e-mail a či má prístup, vidí ich len správca
 company/config                      názov firmy a adresa Redmine, mení ich správca
@@ -196,6 +207,7 @@ installer       inštalátor a jeho skúška
 | `issues` | Naposledy videné úlohy, obľúbené. |
 | `fund_versions`, `absence_types`, `absences`, `custom_holidays` | Pracovný fond a neprítomnosti. |
 | `prefs` | Nastavenia (bez API kľúča). |
+| `shared_values` | Spoločné nastavenia z poslednej synchronizácie, zmena sa zistí porovnaním. |
 
 Odoslanie: záznam sa najprv označí ako `sending`, `POST` sa pošle práve raz. Ak odpoveď
 nepríde, appka hľadá záznam v Redmine a `POST` nikdy sama neopakuje.

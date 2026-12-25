@@ -145,8 +145,16 @@ class AppController extends ChangeNotifier {
   /// Či sa už podarilo zistiť, že databáza je alebo nie je firemná.
   bool companyChecked = false;
   bool isAdmin = false;
-  Timer? _devicesTimer, _devicesSoon;
-  StreamSubscription<void>? _localChanges;
+  Timer? _devicesTimer, _devicesSoon, _watchAgain;
+  StreamSubscription<void>? _localChanges, _remoteChanges;
+  String? _savedToken;
+  int _watchFailures = 0;
+  bool _timers = true;
+
+  /// Kde časovač beží a odkedy to vieme. Pozri [_followUser].
+  (String, String)? _foreignTimer;
+  DateTime? _foreignSince;
+  bool _takingOver = false;
 
   /// Krátka správa v spodnej časti okna.
   final notice = ValueNotifier<String?>(null);
@@ -178,14 +186,53 @@ class AppController extends ChangeNotifier {
   /// Kde sú uložené dáta, do viet v šiestom páde.
   String get here => desktop.isBrowser ? 'prehliadači' : 'počítači';
 
+  /// Používateľ pracuje v tejto karte prehliadača. Čo robí mimo nej, sa
+  /// zistiť nedá.
+  void usedInBrowser() {
+    if (desktop.isBrowser) _followUser(now());
+  }
+
+  /// Nečinnosť má sledovať počítač, na ktorom sa pracuje, nie ten, kde sa
+  /// časovač spustil. Minúta odstupu bráni tomu, aby si časovač dva počítače
+  /// vedľa seba neustále preberali.
+  void _followUser(DateTime input) {
+    final sync = devices, running = timer.running;
+    final owner = running?.device;
+    if (sync == null || running == null || owner == null) {
+      _foreignTimer = null;
+      return;
+    }
+    final at = now();
+    if (_foreignTimer != (running.uid, owner)) {
+      _foreignTimer = (running.uid, owner);
+      _foreignSince = at;
+    }
+    if (_takingOver ||
+        at.difference(_foreignSince!) < const Duration(minutes: 1) ||
+        at.difference(input) > const Duration(seconds: 5)) {
+      return;
+    }
+    _takingOver = true;
+    unawaited(
+      sync
+          .takeOver()
+          .catchError((_) {
+            // Bez spojenia ostáva časovač tomu zariadeniu, skúsi sa to znova.
+          })
+          .whenComplete(() {
+            _takingOver = false;
+            _foreignSince = now();
+          }),
+    );
+  }
+
   DateTime get today => dayOf(now());
   bool get connected => client != null;
 
   Future<void> init({bool timers = true}) async {
+    _timers = timers;
     await submitter.recoverInterrupted();
     await _loadSettings();
-    timer.idleLimit = Duration(minutes: settings.idleMinutes);
-    timer.awayCountsAsIdle = settings.awayCountsAsIdle;
     await timer.restore();
     await reload();
     _updates = db
@@ -221,11 +268,21 @@ class AppController extends ChangeNotifier {
       );
     }
     _localChanges = db
-        .tableUpdates(TableUpdateQuery.onTable(db.timeEntries))
+        .tableUpdates(
+          TableUpdateQuery.onAllTables([
+            db.timeEntries,
+            db.issues,
+            db.absenceTypes,
+            db.absences,
+            db.fundVersions,
+            db.customHolidays,
+            db.prefs,
+          ]),
+        )
         .listen((_) {
           if (devices == null) return;
           _devicesSoon?.cancel();
-          _devicesSoon = Timer(const Duration(seconds: 1), () async {
+          _devicesSoon = Timer(const Duration(milliseconds: 100), () async {
             if (!_disposed && (await devices?.hasChanges ?? false)) {
               await syncDevices();
             }
@@ -234,6 +291,7 @@ class AppController extends ChangeNotifier {
     if (connected) unawaited(_afterConnect());
     unawaited(syncDevices());
     unawaited(loadCompany());
+    _watchDevices();
   }
 
   @override
@@ -245,6 +303,8 @@ class AppController extends ChangeNotifier {
     _devicesTimer?.cancel();
     _devicesSoon?.cancel();
     unawaited(_localChanges?.cancel());
+    _watchAgain?.cancel();
+    unawaited(_remoteChanges?.cancel());
     _firebase?.close();
     timer.dispose();
     client?.close();
@@ -253,6 +313,7 @@ class AppController extends ChangeNotifier {
 
   Future<void> _tick() async {
     await timer.tick();
+    if (!desktop.isBrowser) _followUser(desktop.lastInput(now()));
     ticker.value++;
     _updateTray();
   }
@@ -693,22 +754,31 @@ class AppController extends ChangeNotifier {
 
   // ---- Redmine
 
-  Future<void> _loadSettings() async {
-    final s = settings;
+  /// Nastavenia, ktoré sa synchronizujú medzi zariadeniami.
+  Future<void> _loadShared() async {
     final p = {for (final r in await db.select(db.prefs).get()) r.key: r.value};
-    s
-      ..url = p['url'] ?? ''
+    settings
       ..theme = AppTheme.values.asNameMap()[p['theme']] ?? AppTheme.system
       ..idleMinutes = int.tryParse(p['idleMinutes'] ?? '') ?? 10
       ..awayCountsAsIdle = p['awayIdle'] != 'false'
-      ..autostart = p['autostart'] == 'true'
-      ..closeToTray = p['closeToTray'] != 'false'
-      ..hotkey = p['hotkey'] ?? 'Ctrl+Alt+T'
       ..countDrafts = p['countDrafts'] != 'false'
       ..activityId = int.tryParse(p['activityId'] ?? '')
       ..carryFrom = p['carryFrom'] == null
           ? null
           : parseIsoDay(p['carryFrom']!);
+    timer.idleLimit = Duration(minutes: settings.idleMinutes);
+    timer.awayCountsAsIdle = settings.awayCountsAsIdle;
+  }
+
+  Future<void> _loadSettings() async {
+    final s = settings;
+    final p = {for (final r in await db.select(db.prefs).get()) r.key: r.value};
+    s
+      ..url = p['url'] ?? ''
+      ..autostart = p['autostart'] == 'true'
+      ..closeToTray = p['closeToTray'] != 'false'
+      ..hotkey = p['hotkey'] ?? 'Ctrl+Alt+T';
+    await _loadShared();
     try {
       if (p['filter'] != null) {
         s.filter = IssueFilter.fromJson(
@@ -891,6 +961,40 @@ class AppController extends ChangeNotifier {
 
   // ---- synchronizácia medzi zariadeniami
 
+  /// Počúva zmeny z iných zariadení. Pravidelná synchronizácia ostáva ako
+  /// poistka, keby spojenie nešlo udržať.
+  void _watchDevices() {
+    _watchAgain?.cancel();
+    unawaited(_remoteChanges?.cancel());
+    _remoteChanges = null;
+    final sync = devices;
+    if (sync == null || _disposed || !_timers) return;
+    void again() {
+      if (_disposed || devices != sync) return;
+      _watchAgain?.cancel();
+      _watchAgain = Timer(
+        Duration(seconds: min(60, 1 << min(6, _watchFailures++))),
+        _watchDevices,
+      );
+    }
+
+    _remoteChanges = sync.remoteChanges.listen(
+      (_) {
+        _watchFailures = 0;
+        unawaited(syncDevices());
+      },
+      onError: (_) => again(),
+      onDone: again,
+      cancelOnError: true,
+    );
+  }
+
+  /// Použije nastavenia, ktoré prišli z iného zariadenia.
+  Future<void> _useSharedSettings() async {
+    await _loadShared();
+    await reload();
+  }
+
   Future<DeviceSync> _deviceSync(FirebaseClient client) async {
     var id = await db.pref('device.id');
     if (id == null) await db.setPref('device.id', id = newUid());
@@ -900,7 +1004,7 @@ class AppController extends ChangeNotifier {
       client,
       deviceId: id,
       deviceName: desktop.deviceName,
-    );
+    )..onSettings = _useSharedSettings;
   }
 
   FirebaseClient _newFirebase(String url, String key) => FirebaseClient(
@@ -929,6 +1033,7 @@ class AppController extends ChangeNotifier {
     try {
       final token = await desktop.readSecret(Secret.firebaseToken);
       if (token == null) throw const FormatException();
+      _savedToken = token;
       _useFirebase(
         _newFirebase(devicesUrl, devicesKey)
           ..uid = uid
@@ -1053,11 +1158,15 @@ class AppController extends ChangeNotifier {
     await db.setPref('devices.uid', next.uid);
     await syncDevices();
     await loadCompany();
+    _watchFailures = 0;
+    _watchDevices();
   }
 
   /// Vypne synchronizáciu na tomto zariadení. Záznamy ostanú tu aj vo Firebase.
   Future<void> disconnectDevices() async {
     devices = null;
+    timer.beforeIdle = null;
+    _watchDevices();
     devicesError = null;
     devicesSyncedAt = null;
     company = null;
@@ -1073,13 +1182,16 @@ class AppController extends ChangeNotifier {
     final sync = devices, firebase = _firebase;
     if (sync == null || firebase == null || _disposed) return;
     submitter.claim = sync.claim;
-    final token = firebase.refreshToken;
+    timer.beforeIdle = () =>
+        syncDevices().timeout(const Duration(seconds: 10), onTimeout: () {});
     String? error;
     try {
       await sync.sync();
       if (devices != sync) return;
-      if (firebase.refreshToken != token) {
-        await desktop.writeSecret(Secret.firebaseToken, firebase.refreshToken);
+      final token = firebase.refreshToken;
+      if (token != _savedToken) {
+        await desktop.writeSecret(Secret.firebaseToken, token);
+        _savedToken = token;
       }
       devicesSyncedAt = now();
     } on FirebaseException catch (e) {

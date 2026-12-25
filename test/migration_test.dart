@@ -22,9 +22,17 @@ void main() {
 
     final old = AppDatabase(NativeDatabase(file));
     await insert(old);
+    await old
+        .into(old.absences)
+        .insert(
+          AbsencesCompanion.insert(typeId: 2, day: DateTime.utc(2026, 12, 15)),
+        );
     for (final sql in [
       'DROP TABLE sync_bases',
+      'DROP TABLE shared_values',
       'ALTER TABLE absence_types DROP COLUMN issue_id',
+      'ALTER TABLE absence_types DROP COLUMN uid',
+      'ALTER TABLE absences DROP COLUMN uid',
       'ALTER TABLE time_entries DROP COLUMN device',
       'PRAGMA user_version = 1',
     ]) {
@@ -40,5 +48,11 @@ void main() {
     expect(await db.select(db.entryChanges).get(), hasLength(2));
     expect(await db.select(db.syncBases).get(), isEmpty);
     expect((await db.select(db.absenceTypes).get()).first.issueId, isNull);
+    expect((await db.select(db.absenceTypes).get()).map((t) => t.uid), [
+      for (var i = 1; i <= 6; i++) '$i',
+    ]);
+    final absence = await db.select(db.absences).getSingle();
+    expect(absence.uid, hasLength(32));
+    expect(absence.typeId, 2);
   });
 }

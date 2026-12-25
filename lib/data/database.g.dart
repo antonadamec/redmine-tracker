@@ -2595,6 +2595,16 @@ class $AbsenceTypesTable extends AbsenceTypes
       'PRIMARY KEY AUTOINCREMENT',
     ),
   );
+  static const VerificationMeta _uidMeta = const VerificationMeta('uid');
+  @override
+  late final GeneratedColumn<String> uid = GeneratedColumn<String>(
+    'uid',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    clientDefault: newUid,
+  );
   static const VerificationMeta _nameMeta = const VerificationMeta('name');
   @override
   late final GeneratedColumn<String> name = GeneratedColumn<String>(
@@ -2625,7 +2635,7 @@ class $AbsenceTypesTable extends AbsenceTypes
     requiredDuringInsert: false,
   );
   @override
-  List<GeneratedColumn> get $columns => [id, name, effect, issueId];
+  List<GeneratedColumn> get $columns => [id, uid, name, effect, issueId];
   @override
   String get aliasedName => _alias ?? actualTableName;
   @override
@@ -2640,6 +2650,12 @@ class $AbsenceTypesTable extends AbsenceTypes
     final data = instance.toColumns(true);
     if (data.containsKey('id')) {
       context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('uid')) {
+      context.handle(
+        _uidMeta,
+        uid.isAcceptableOrUnknown(data['uid']!, _uidMeta),
+      );
     }
     if (data.containsKey('name')) {
       context.handle(
@@ -2667,6 +2683,10 @@ class $AbsenceTypesTable extends AbsenceTypes
       id: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}id'],
+      )!,
+      uid: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}uid'],
       )!,
       name: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
@@ -2696,6 +2716,9 @@ class $AbsenceTypesTable extends AbsenceTypes
 
 class AbsenceType extends DataClass implements Insertable<AbsenceType> {
   final int id;
+
+  /// Rovnaké vo všetkých inštaláciách, predvolené typy majú `1` až `6`.
+  final String uid;
   final String name;
   final AbsenceEffect effect;
 
@@ -2703,6 +2726,7 @@ class AbsenceType extends DataClass implements Insertable<AbsenceType> {
   final int? issueId;
   const AbsenceType({
     required this.id,
+    required this.uid,
     required this.name,
     required this.effect,
     this.issueId,
@@ -2711,6 +2735,7 @@ class AbsenceType extends DataClass implements Insertable<AbsenceType> {
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
     map['id'] = Variable<int>(id);
+    map['uid'] = Variable<String>(uid);
     map['name'] = Variable<String>(name);
     {
       map['effect'] = Variable<String>(
@@ -2726,6 +2751,7 @@ class AbsenceType extends DataClass implements Insertable<AbsenceType> {
   AbsenceTypesCompanion toCompanion(bool nullToAbsent) {
     return AbsenceTypesCompanion(
       id: Value(id),
+      uid: Value(uid),
       name: Value(name),
       effect: Value(effect),
       issueId: issueId == null && nullToAbsent
@@ -2741,6 +2767,7 @@ class AbsenceType extends DataClass implements Insertable<AbsenceType> {
     serializer ??= driftRuntimeOptions.defaultSerializer;
     return AbsenceType(
       id: serializer.fromJson<int>(json['id']),
+      uid: serializer.fromJson<String>(json['uid']),
       name: serializer.fromJson<String>(json['name']),
       effect: $AbsenceTypesTable.$convertereffect.fromJson(
         serializer.fromJson<String>(json['effect']),
@@ -2753,6 +2780,7 @@ class AbsenceType extends DataClass implements Insertable<AbsenceType> {
     serializer ??= driftRuntimeOptions.defaultSerializer;
     return <String, dynamic>{
       'id': serializer.toJson<int>(id),
+      'uid': serializer.toJson<String>(uid),
       'name': serializer.toJson<String>(name),
       'effect': serializer.toJson<String>(
         $AbsenceTypesTable.$convertereffect.toJson(effect),
@@ -2763,11 +2791,13 @@ class AbsenceType extends DataClass implements Insertable<AbsenceType> {
 
   AbsenceType copyWith({
     int? id,
+    String? uid,
     String? name,
     AbsenceEffect? effect,
     Value<int?> issueId = const Value.absent(),
   }) => AbsenceType(
     id: id ?? this.id,
+    uid: uid ?? this.uid,
     name: name ?? this.name,
     effect: effect ?? this.effect,
     issueId: issueId.present ? issueId.value : this.issueId,
@@ -2775,6 +2805,7 @@ class AbsenceType extends DataClass implements Insertable<AbsenceType> {
   AbsenceType copyWithCompanion(AbsenceTypesCompanion data) {
     return AbsenceType(
       id: data.id.present ? data.id.value : this.id,
+      uid: data.uid.present ? data.uid.value : this.uid,
       name: data.name.present ? data.name.value : this.name,
       effect: data.effect.present ? data.effect.value : this.effect,
       issueId: data.issueId.present ? data.issueId.value : this.issueId,
@@ -2785,6 +2816,7 @@ class AbsenceType extends DataClass implements Insertable<AbsenceType> {
   String toString() {
     return (StringBuffer('AbsenceType(')
           ..write('id: $id, ')
+          ..write('uid: $uid, ')
           ..write('name: $name, ')
           ..write('effect: $effect, ')
           ..write('issueId: $issueId')
@@ -2793,12 +2825,13 @@ class AbsenceType extends DataClass implements Insertable<AbsenceType> {
   }
 
   @override
-  int get hashCode => Object.hash(id, name, effect, issueId);
+  int get hashCode => Object.hash(id, uid, name, effect, issueId);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       (other is AbsenceType &&
           other.id == this.id &&
+          other.uid == this.uid &&
           other.name == this.name &&
           other.effect == this.effect &&
           other.issueId == this.issueId);
@@ -2806,17 +2839,20 @@ class AbsenceType extends DataClass implements Insertable<AbsenceType> {
 
 class AbsenceTypesCompanion extends UpdateCompanion<AbsenceType> {
   final Value<int> id;
+  final Value<String> uid;
   final Value<String> name;
   final Value<AbsenceEffect> effect;
   final Value<int?> issueId;
   const AbsenceTypesCompanion({
     this.id = const Value.absent(),
+    this.uid = const Value.absent(),
     this.name = const Value.absent(),
     this.effect = const Value.absent(),
     this.issueId = const Value.absent(),
   });
   AbsenceTypesCompanion.insert({
     this.id = const Value.absent(),
+    this.uid = const Value.absent(),
     required String name,
     required AbsenceEffect effect,
     this.issueId = const Value.absent(),
@@ -2824,12 +2860,14 @@ class AbsenceTypesCompanion extends UpdateCompanion<AbsenceType> {
        effect = Value(effect);
   static Insertable<AbsenceType> custom({
     Expression<int>? id,
+    Expression<String>? uid,
     Expression<String>? name,
     Expression<String>? effect,
     Expression<int>? issueId,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
+      if (uid != null) 'uid': uid,
       if (name != null) 'name': name,
       if (effect != null) 'effect': effect,
       if (issueId != null) 'issue_id': issueId,
@@ -2838,12 +2876,14 @@ class AbsenceTypesCompanion extends UpdateCompanion<AbsenceType> {
 
   AbsenceTypesCompanion copyWith({
     Value<int>? id,
+    Value<String>? uid,
     Value<String>? name,
     Value<AbsenceEffect>? effect,
     Value<int?>? issueId,
   }) {
     return AbsenceTypesCompanion(
       id: id ?? this.id,
+      uid: uid ?? this.uid,
       name: name ?? this.name,
       effect: effect ?? this.effect,
       issueId: issueId ?? this.issueId,
@@ -2855,6 +2895,9 @@ class AbsenceTypesCompanion extends UpdateCompanion<AbsenceType> {
     final map = <String, Expression>{};
     if (id.present) {
       map['id'] = Variable<int>(id.value);
+    }
+    if (uid.present) {
+      map['uid'] = Variable<String>(uid.value);
     }
     if (name.present) {
       map['name'] = Variable<String>(name.value);
@@ -2874,6 +2917,7 @@ class AbsenceTypesCompanion extends UpdateCompanion<AbsenceType> {
   String toString() {
     return (StringBuffer('AbsenceTypesCompanion(')
           ..write('id: $id, ')
+          ..write('uid: $uid, ')
           ..write('name: $name, ')
           ..write('effect: $effect, ')
           ..write('issueId: $issueId')
@@ -2899,6 +2943,16 @@ class $AbsencesTable extends Absences with TableInfo<$AbsencesTable, Absence> {
     defaultConstraints: GeneratedColumn.constraintIsAlways(
       'PRIMARY KEY AUTOINCREMENT',
     ),
+  );
+  static const VerificationMeta _uidMeta = const VerificationMeta('uid');
+  @override
+  late final GeneratedColumn<String> uid = GeneratedColumn<String>(
+    'uid',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    clientDefault: newUid,
   );
   static const VerificationMeta _typeIdMeta = const VerificationMeta('typeId');
   @override
@@ -2965,6 +3019,7 @@ class $AbsencesTable extends Absences with TableInfo<$AbsencesTable, Absence> {
   @override
   List<GeneratedColumn> get $columns => [
     id,
+    uid,
     typeId,
     day,
     minutes,
@@ -2986,6 +3041,12 @@ class $AbsencesTable extends Absences with TableInfo<$AbsencesTable, Absence> {
     final data = instance.toColumns(true);
     if (data.containsKey('id')) {
       context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('uid')) {
+      context.handle(
+        _uidMeta,
+        uid.isAcceptableOrUnknown(data['uid']!, _uidMeta),
+      );
     }
     if (data.containsKey('type_id')) {
       context.handle(
@@ -3025,6 +3086,10 @@ class $AbsencesTable extends Absences with TableInfo<$AbsencesTable, Absence> {
       id: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}id'],
+      )!,
+      uid: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}uid'],
       )!,
       typeId: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
@@ -3071,6 +3136,7 @@ class $AbsencesTable extends Absences with TableInfo<$AbsencesTable, Absence> {
 
 class Absence extends DataClass implements Insertable<Absence> {
   final int id;
+  final String uid;
   final int typeId;
   final DateTime day;
 
@@ -3085,6 +3151,7 @@ class Absence extends DataClass implements Insertable<Absence> {
   final String note;
   const Absence({
     required this.id,
+    required this.uid,
     required this.typeId,
     required this.day,
     this.minutes,
@@ -3096,6 +3163,7 @@ class Absence extends DataClass implements Insertable<Absence> {
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
     map['id'] = Variable<int>(id);
+    map['uid'] = Variable<String>(uid);
     map['type_id'] = Variable<int>(typeId);
     {
       map['day'] = Variable<String>($AbsencesTable.$converterday.toSql(day));
@@ -3118,6 +3186,7 @@ class Absence extends DataClass implements Insertable<Absence> {
   AbsencesCompanion toCompanion(bool nullToAbsent) {
     return AbsencesCompanion(
       id: Value(id),
+      uid: Value(uid),
       typeId: Value(typeId),
       day: Value(day),
       minutes: minutes == null && nullToAbsent
@@ -3140,6 +3209,7 @@ class Absence extends DataClass implements Insertable<Absence> {
     serializer ??= driftRuntimeOptions.defaultSerializer;
     return Absence(
       id: serializer.fromJson<int>(json['id']),
+      uid: serializer.fromJson<String>(json['uid']),
       typeId: serializer.fromJson<int>(json['typeId']),
       day: serializer.fromJson<DateTime>(json['day']),
       minutes: serializer.fromJson<int?>(json['minutes']),
@@ -3155,6 +3225,7 @@ class Absence extends DataClass implements Insertable<Absence> {
     serializer ??= driftRuntimeOptions.defaultSerializer;
     return <String, dynamic>{
       'id': serializer.toJson<int>(id),
+      'uid': serializer.toJson<String>(uid),
       'typeId': serializer.toJson<int>(typeId),
       'day': serializer.toJson<DateTime>(day),
       'minutes': serializer.toJson<int?>(minutes),
@@ -3168,6 +3239,7 @@ class Absence extends DataClass implements Insertable<Absence> {
 
   Absence copyWith({
     int? id,
+    String? uid,
     int? typeId,
     DateTime? day,
     Value<int?> minutes = const Value.absent(),
@@ -3176,6 +3248,7 @@ class Absence extends DataClass implements Insertable<Absence> {
     String? note,
   }) => Absence(
     id: id ?? this.id,
+    uid: uid ?? this.uid,
     typeId: typeId ?? this.typeId,
     day: day ?? this.day,
     minutes: minutes.present ? minutes.value : this.minutes,
@@ -3186,6 +3259,7 @@ class Absence extends DataClass implements Insertable<Absence> {
   Absence copyWithCompanion(AbsencesCompanion data) {
     return Absence(
       id: data.id.present ? data.id.value : this.id,
+      uid: data.uid.present ? data.uid.value : this.uid,
       typeId: data.typeId.present ? data.typeId.value : this.typeId,
       day: data.day.present ? data.day.value : this.day,
       minutes: data.minutes.present ? data.minutes.value : this.minutes,
@@ -3201,6 +3275,7 @@ class Absence extends DataClass implements Insertable<Absence> {
   String toString() {
     return (StringBuffer('Absence(')
           ..write('id: $id, ')
+          ..write('uid: $uid, ')
           ..write('typeId: $typeId, ')
           ..write('day: $day, ')
           ..write('minutes: $minutes, ')
@@ -3213,12 +3288,13 @@ class Absence extends DataClass implements Insertable<Absence> {
 
   @override
   int get hashCode =>
-      Object.hash(id, typeId, day, minutes, fromMinute, effect, note);
+      Object.hash(id, uid, typeId, day, minutes, fromMinute, effect, note);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       (other is Absence &&
           other.id == this.id &&
+          other.uid == this.uid &&
           other.typeId == this.typeId &&
           other.day == this.day &&
           other.minutes == this.minutes &&
@@ -3229,6 +3305,7 @@ class Absence extends DataClass implements Insertable<Absence> {
 
 class AbsencesCompanion extends UpdateCompanion<Absence> {
   final Value<int> id;
+  final Value<String> uid;
   final Value<int> typeId;
   final Value<DateTime> day;
   final Value<int?> minutes;
@@ -3237,6 +3314,7 @@ class AbsencesCompanion extends UpdateCompanion<Absence> {
   final Value<String> note;
   const AbsencesCompanion({
     this.id = const Value.absent(),
+    this.uid = const Value.absent(),
     this.typeId = const Value.absent(),
     this.day = const Value.absent(),
     this.minutes = const Value.absent(),
@@ -3246,6 +3324,7 @@ class AbsencesCompanion extends UpdateCompanion<Absence> {
   });
   AbsencesCompanion.insert({
     this.id = const Value.absent(),
+    this.uid = const Value.absent(),
     required int typeId,
     required DateTime day,
     this.minutes = const Value.absent(),
@@ -3256,6 +3335,7 @@ class AbsencesCompanion extends UpdateCompanion<Absence> {
        day = Value(day);
   static Insertable<Absence> custom({
     Expression<int>? id,
+    Expression<String>? uid,
     Expression<int>? typeId,
     Expression<String>? day,
     Expression<int>? minutes,
@@ -3265,6 +3345,7 @@ class AbsencesCompanion extends UpdateCompanion<Absence> {
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
+      if (uid != null) 'uid': uid,
       if (typeId != null) 'type_id': typeId,
       if (day != null) 'day': day,
       if (minutes != null) 'minutes': minutes,
@@ -3276,6 +3357,7 @@ class AbsencesCompanion extends UpdateCompanion<Absence> {
 
   AbsencesCompanion copyWith({
     Value<int>? id,
+    Value<String>? uid,
     Value<int>? typeId,
     Value<DateTime>? day,
     Value<int?>? minutes,
@@ -3285,6 +3367,7 @@ class AbsencesCompanion extends UpdateCompanion<Absence> {
   }) {
     return AbsencesCompanion(
       id: id ?? this.id,
+      uid: uid ?? this.uid,
       typeId: typeId ?? this.typeId,
       day: day ?? this.day,
       minutes: minutes ?? this.minutes,
@@ -3299,6 +3382,9 @@ class AbsencesCompanion extends UpdateCompanion<Absence> {
     final map = <String, Expression>{};
     if (id.present) {
       map['id'] = Variable<int>(id.value);
+    }
+    if (uid.present) {
+      map['uid'] = Variable<String>(uid.value);
     }
     if (typeId.present) {
       map['type_id'] = Variable<int>(typeId.value);
@@ -3329,6 +3415,7 @@ class AbsencesCompanion extends UpdateCompanion<Absence> {
   String toString() {
     return (StringBuffer('AbsencesCompanion(')
           ..write('id: $id, ')
+          ..write('uid: $uid, ')
           ..write('typeId: $typeId, ')
           ..write('day: $day, ')
           ..write('minutes: $minutes, ')
@@ -4250,6 +4337,225 @@ class PrefsCompanion extends UpdateCompanion<Pref> {
   }
 }
 
+class $SharedValuesTable extends SharedValues
+    with TableInfo<$SharedValuesTable, SharedValue> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $SharedValuesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _keyMeta = const VerificationMeta('key');
+  @override
+  late final GeneratedColumn<String> key = GeneratedColumn<String>(
+    'key',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _valueMeta = const VerificationMeta('value');
+  @override
+  late final GeneratedColumn<String> value = GeneratedColumn<String>(
+    'value',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [key, value];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'shared_values';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<SharedValue> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('key')) {
+      context.handle(
+        _keyMeta,
+        key.isAcceptableOrUnknown(data['key']!, _keyMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_keyMeta);
+    }
+    if (data.containsKey('value')) {
+      context.handle(
+        _valueMeta,
+        value.isAcceptableOrUnknown(data['value']!, _valueMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {key};
+  @override
+  SharedValue map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return SharedValue(
+      key: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}key'],
+      )!,
+      value: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}value'],
+      ),
+    );
+  }
+
+  @override
+  $SharedValuesTable createAlias(String alias) {
+    return $SharedValuesTable(attachedDatabase, alias);
+  }
+}
+
+class SharedValue extends DataClass implements Insertable<SharedValue> {
+  final String key;
+
+  /// JSON, null = zmazané.
+  final String? value;
+  const SharedValue({required this.key, this.value});
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['key'] = Variable<String>(key);
+    if (!nullToAbsent || value != null) {
+      map['value'] = Variable<String>(value);
+    }
+    return map;
+  }
+
+  SharedValuesCompanion toCompanion(bool nullToAbsent) {
+    return SharedValuesCompanion(
+      key: Value(key),
+      value: value == null && nullToAbsent
+          ? const Value.absent()
+          : Value(value),
+    );
+  }
+
+  factory SharedValue.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return SharedValue(
+      key: serializer.fromJson<String>(json['key']),
+      value: serializer.fromJson<String?>(json['value']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'key': serializer.toJson<String>(key),
+      'value': serializer.toJson<String?>(value),
+    };
+  }
+
+  SharedValue copyWith({
+    String? key,
+    Value<String?> value = const Value.absent(),
+  }) => SharedValue(
+    key: key ?? this.key,
+    value: value.present ? value.value : this.value,
+  );
+  SharedValue copyWithCompanion(SharedValuesCompanion data) {
+    return SharedValue(
+      key: data.key.present ? data.key.value : this.key,
+      value: data.value.present ? data.value.value : this.value,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SharedValue(')
+          ..write('key: $key, ')
+          ..write('value: $value')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(key, value);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is SharedValue &&
+          other.key == this.key &&
+          other.value == this.value);
+}
+
+class SharedValuesCompanion extends UpdateCompanion<SharedValue> {
+  final Value<String> key;
+  final Value<String?> value;
+  final Value<int> rowid;
+  const SharedValuesCompanion({
+    this.key = const Value.absent(),
+    this.value = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  SharedValuesCompanion.insert({
+    required String key,
+    this.value = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : key = Value(key);
+  static Insertable<SharedValue> custom({
+    Expression<String>? key,
+    Expression<String>? value,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (key != null) 'key': key,
+      if (value != null) 'value': value,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  SharedValuesCompanion copyWith({
+    Value<String>? key,
+    Value<String?>? value,
+    Value<int>? rowid,
+  }) {
+    return SharedValuesCompanion(
+      key: key ?? this.key,
+      value: value ?? this.value,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (key.present) {
+      map['key'] = Variable<String>(key.value);
+    }
+    if (value.present) {
+      map['value'] = Variable<String>(value.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SharedValuesCompanion(')
+          ..write('key: $key, ')
+          ..write('value: $value, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -4265,6 +4571,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $FundVersionsTable fundVersions = $FundVersionsTable(this);
   late final $CustomHolidaysTable customHolidays = $CustomHolidaysTable(this);
   late final $PrefsTable prefs = $PrefsTable(this);
+  late final $SharedValuesTable sharedValues = $SharedValuesTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -4282,6 +4589,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     fundVersions,
     customHolidays,
     prefs,
+    sharedValues,
   ];
   @override
   StreamQueryUpdateRules get streamUpdateRules => const StreamQueryUpdateRules([
@@ -5961,6 +6269,7 @@ typedef $$SeparatedPairsTableProcessedTableManager =
 typedef $$AbsenceTypesTableCreateCompanionBuilder =
     AbsenceTypesCompanion Function({
       Value<int> id,
+      Value<String> uid,
       required String name,
       required AbsenceEffect effect,
       Value<int?> issueId,
@@ -5968,6 +6277,7 @@ typedef $$AbsenceTypesTableCreateCompanionBuilder =
 typedef $$AbsenceTypesTableUpdateCompanionBuilder =
     AbsenceTypesCompanion Function({
       Value<int> id,
+      Value<String> uid,
       Value<String> name,
       Value<AbsenceEffect> effect,
       Value<int?> issueId,
@@ -6008,6 +6318,11 @@ class $$AbsenceTypesTableFilterComposer
   });
   ColumnFilters<int> get id => $composableBuilder(
     column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get uid => $composableBuilder(
+    column: $table.uid,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -6067,6 +6382,11 @@ class $$AbsenceTypesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get uid => $composableBuilder(
+    column: $table.uid,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get name => $composableBuilder(
     column: $table.name,
     builder: (column) => ColumnOrderings(column),
@@ -6094,6 +6414,9 @@ class $$AbsenceTypesTableAnnotationComposer
   });
   GeneratedColumn<int> get id =>
       $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get uid =>
+      $composableBuilder(column: $table.uid, builder: (column) => column);
 
   GeneratedColumn<String> get name =>
       $composableBuilder(column: $table.name, builder: (column) => column);
@@ -6159,11 +6482,13 @@ class $$AbsenceTypesTableTableManager
           updateCompanionCallback:
               ({
                 Value<int> id = const Value.absent(),
+                Value<String> uid = const Value.absent(),
                 Value<String> name = const Value.absent(),
                 Value<AbsenceEffect> effect = const Value.absent(),
                 Value<int?> issueId = const Value.absent(),
               }) => AbsenceTypesCompanion(
                 id: id,
+                uid: uid,
                 name: name,
                 effect: effect,
                 issueId: issueId,
@@ -6171,11 +6496,13 @@ class $$AbsenceTypesTableTableManager
           createCompanionCallback:
               ({
                 Value<int> id = const Value.absent(),
+                Value<String> uid = const Value.absent(),
                 required String name,
                 required AbsenceEffect effect,
                 Value<int?> issueId = const Value.absent(),
               }) => AbsenceTypesCompanion.insert(
                 id: id,
+                uid: uid,
                 name: name,
                 effect: effect,
                 issueId: issueId,
@@ -6239,6 +6566,7 @@ typedef $$AbsenceTypesTableProcessedTableManager =
     >;
 typedef $$AbsencesTableCreateCompanionBuilder = AbsencesCompanion Function({
   Value<int> id,
+  Value<String> uid,
   required int typeId,
   required DateTime day,
   Value<int?> minutes,
@@ -6248,6 +6576,7 @@ typedef $$AbsencesTableCreateCompanionBuilder = AbsencesCompanion Function({
 });
 typedef $$AbsencesTableUpdateCompanionBuilder = AbsencesCompanion Function({
   Value<int> id,
+  Value<String> uid,
   Value<int> typeId,
   Value<DateTime> day,
   Value<int?> minutes,
@@ -6289,6 +6618,11 @@ class $$AbsencesTableFilterComposer
   });
   ColumnFilters<int> get id => $composableBuilder(
     column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get uid => $composableBuilder(
+    column: $table.uid,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -6357,6 +6691,11 @@ class $$AbsencesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get uid => $composableBuilder(
+    column: $table.uid,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get day => $composableBuilder(
     column: $table.day,
     builder: (column) => ColumnOrderings(column),
@@ -6417,6 +6756,9 @@ class $$AbsencesTableAnnotationComposer
   });
   GeneratedColumn<int> get id =>
       $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get uid =>
+      $composableBuilder(column: $table.uid, builder: (column) => column);
 
   GeneratedColumnWithTypeConverter<DateTime, String> get day =>
       $composableBuilder(column: $table.day, builder: (column) => column);
@@ -6488,6 +6830,7 @@ class $$AbsencesTableTableManager
           updateCompanionCallback:
               ({
                 Value<int> id = const Value.absent(),
+                Value<String> uid = const Value.absent(),
                 Value<int> typeId = const Value.absent(),
                 Value<DateTime> day = const Value.absent(),
                 Value<int?> minutes = const Value.absent(),
@@ -6496,6 +6839,7 @@ class $$AbsencesTableTableManager
                 Value<String> note = const Value.absent(),
               }) => AbsencesCompanion(
                 id: id,
+                uid: uid,
                 typeId: typeId,
                 day: day,
                 minutes: minutes,
@@ -6506,6 +6850,7 @@ class $$AbsencesTableTableManager
           createCompanionCallback:
               ({
                 Value<int> id = const Value.absent(),
+                Value<String> uid = const Value.absent(),
                 required int typeId,
                 required DateTime day,
                 Value<int?> minutes = const Value.absent(),
@@ -6514,6 +6859,7 @@ class $$AbsencesTableTableManager
                 Value<String> note = const Value.absent(),
               }) => AbsencesCompanion.insert(
                 id: id,
+                uid: uid,
                 typeId: typeId,
                 day: day,
                 minutes: minutes,
@@ -7137,6 +7483,153 @@ typedef $$PrefsTableProcessedTableManager =
       Pref,
       PrefetchHooks Function()
     >;
+typedef $$SharedValuesTableCreateCompanionBuilder =
+    SharedValuesCompanion Function({
+      required String key,
+      Value<String?> value,
+      Value<int> rowid,
+    });
+typedef $$SharedValuesTableUpdateCompanionBuilder =
+    SharedValuesCompanion Function({
+      Value<String> key,
+      Value<String?> value,
+      Value<int> rowid,
+    });
+
+class $$SharedValuesTableFilterComposer
+    extends Composer<_$AppDatabase, $SharedValuesTable> {
+  $$SharedValuesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get key => $composableBuilder(
+    column: $table.key,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get value => $composableBuilder(
+    column: $table.value,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$SharedValuesTableOrderingComposer
+    extends Composer<_$AppDatabase, $SharedValuesTable> {
+  $$SharedValuesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get key => $composableBuilder(
+    column: $table.key,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get value => $composableBuilder(
+    column: $table.value,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$SharedValuesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $SharedValuesTable> {
+  $$SharedValuesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get key =>
+      $composableBuilder(column: $table.key, builder: (column) => column);
+
+  GeneratedColumn<String> get value =>
+      $composableBuilder(column: $table.value, builder: (column) => column);
+}
+
+class $$SharedValuesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $SharedValuesTable,
+          SharedValue,
+          $$SharedValuesTableFilterComposer,
+          $$SharedValuesTableOrderingComposer,
+          $$SharedValuesTableAnnotationComposer,
+          $$SharedValuesTableCreateCompanionBuilder,
+          $$SharedValuesTableUpdateCompanionBuilder,
+          (
+            SharedValue,
+            BaseReferences<_$AppDatabase, $SharedValuesTable, SharedValue>,
+          ),
+          SharedValue,
+          PrefetchHooks Function()
+        > {
+  $$SharedValuesTableTableManager(_$AppDatabase db, $SharedValuesTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$SharedValuesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$SharedValuesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$SharedValuesTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback: ({
+            Value<String> key = const Value.absent(),
+            Value<String?> value = const Value.absent(),
+            Value<int> rowid = const Value.absent(),
+          }) => SharedValuesCompanion(key: key, value: value, rowid: rowid),
+          createCompanionCallback:
+              ({
+                required String key,
+                Value<String?> value = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => SharedValuesCompanion.insert(
+                key: key,
+                value: value,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$SharedValuesTable, SharedValue>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $SharedValuesTable,
+                    SharedValue
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$SharedValuesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $SharedValuesTable,
+      SharedValue,
+      $$SharedValuesTableFilterComposer,
+      $$SharedValuesTableOrderingComposer,
+      $$SharedValuesTableAnnotationComposer,
+      $$SharedValuesTableCreateCompanionBuilder,
+      $$SharedValuesTableUpdateCompanionBuilder,
+      (
+        SharedValue,
+        BaseReferences<_$AppDatabase, $SharedValuesTable, SharedValue>,
+      ),
+      SharedValue,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -7165,4 +7658,6 @@ class $AppDatabaseManager {
       $$CustomHolidaysTableTableManager(_db, _db.customHolidays);
   $$PrefsTableTableManager get prefs =>
       $$PrefsTableTableManager(_db, _db.prefs);
+  $$SharedValuesTableTableManager get sharedValues =>
+      $$SharedValuesTableTableManager(_db, _db.sharedValues);
 }
