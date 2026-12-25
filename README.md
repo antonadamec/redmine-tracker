@@ -15,6 +15,7 @@ lokálne, do Redmine odíde až po ručnom potvrdení.
 - Nečinnosť, zamknutie počítača, uspanie a hibernácia zastavia časovač pri poslednej aktivite.
 - Neprítomnosť sa dá zapisovať do úlohy v Redmine, pri každom type sa volí iná úloha.
 - Denný a mesačný zostatok podľa pracovného fondu, slovenských sviatkov a neprítomností.
+- Export celého mesiaca do PDF, Excelu a CSV za všetky alebo len za vybrané úlohy.
 - Voliteľná synchronizácia neodoslaného času a časovača medzi vlastnými počítačmi cez
   vlastnú databázu Firebase.
 - Webová verzia pre jednotlivca aj pre celú firmu so správou používateľov.
@@ -40,6 +41,20 @@ Môj účet). Správca musí mať v Redmine zapnuté REST API.
 API kľúč sa nezapisuje do databázy ani do logov a posiela sa len na zadanú adresu.
 Appka číta iba čas poslednej aktivity klávesnice a myši (`GetLastInputInfo`), nie klávesy,
 okná ani obsah obrazovky.
+
+## Export
+
+Na obrazovke Export sa vyberie mesiac a úlohy: všetky, všetky okrem niektorých, alebo len
+vybrané. Súbor obsahuje záznamy z appky aj z Redmine, každý raz, a pri každom je stav
+(Odoslané, Z Redmine, Na odoslanie). Bežiaci časovač, možné duplicity a neprítomnosti
+zapísané len v appke v ňom nie sú.
+
+- **PDF:** súčty podľa úloh a záznamy po dňoch, na tlač alebo poslanie.
+- **Excel:** hárky Záznamy a Podľa úloh. Dátumy, časy a trvania sú skutočné hodnoty, súčet
+  sa prispôsobí filtru.
+- **CSV:** UTF-8, oddelené bodkočiarkou, s desatinnou čiarkou, ako to čaká slovenský Excel.
+
+Windows sa spýta, kam súbor uložiť, prehliadač ho stiahne.
 
 ## Webová verzia
 
@@ -136,7 +151,7 @@ dart run tool/web/build.dart      # web do build\web, stiahne aj SQLite pre preh
 Inštalátor (treba [Inno Setup](https://jrsoftware.org/isinfo.php)):
 
 ```sh
-iscc /DAppVersion=0.3.0 /DSource=%CD%\build\windows\x64\runner\Release installer\redmine_tracker.iss
+iscc /DAppVersion=0.5.0 /DSource=%CD%\build\windows\x64\runner\Release installer\redmine_tracker.iss
 ```
 
 Po zmene tabuliek v `lib/data/database.dart` spustite `dart run build_runner build`.
@@ -159,6 +174,7 @@ S premennou prostredia `FIREBASE_EMULATOR=1`, inak testy použijú napodobnený 
 ```
 lib/domain      čisté pravidlá: formáty, sviatky, zostatok, duplicity
 lib/data        databáza (drift, SQLite)
+lib/export      výkaz za mesiac a jeho zápis do PDF, Excelu a CSV
 lib/firebase    klient Firebase cez REST a pravidlá databázy
 lib/redmine     klient Redmine REST API
 lib/services    časovač, záznamy, odosielanie, načítanie z Redmine, synchronizácia, stav appky

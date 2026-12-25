@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
@@ -47,6 +48,15 @@ class FakeDesktop implements Desktop {
       secret == Secret.redmineKey ? apiKey = value : firebaseToken = value;
   @override
   void openUrl(String url) => opened = url;
+
+  /// Uložené súbory podľa názvu.
+  final files = <String, Uint8List>{};
+  @override
+  Future<String?> saveFile(String name, String mime, Uint8List bytes) async {
+    files[name] = bytes;
+    return name;
+  }
+
   @override
   String deviceName = 'PC';
   @override

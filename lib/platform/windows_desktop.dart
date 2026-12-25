@@ -1,14 +1,18 @@
 import 'dart:ffi';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:nativeapi/nativeapi.dart' as na;
 import 'package:nativeapi_flutter/nativeapi_flutter.dart';
+import 'package:path/path.dart' as p;
 import 'package:win32/win32.dart'
     show GetLastInputInfo, GetTickCount, LASTINPUTINFO;
 
+import '../services/entry_service.dart' show UserError;
 import '../services/timer_service.dart';
 import 'desktop.dart';
 
@@ -139,6 +143,43 @@ class WindowsDesktop implements Desktop {
 
   @override
   void openUrl(String url) => UrlOpener.instance.open(url);
+
+  @override
+  Future<String?> saveFile(
+    String name,
+    String mimeType,
+    Uint8List bytes,
+  ) async {
+    final extension = p.extension(name);
+    final location = await getSaveLocation(
+      suggestedName: name,
+      acceptedTypeGroups: [
+        XTypeGroup(
+          label: extension.substring(1).toUpperCase(),
+          extensions: [extension.substring(1)],
+        ),
+      ],
+    );
+    if (location == null) return null;
+    var path = location.path;
+    if (p.extension(path).toLowerCase() != extension) {
+      // Windows príponu sám nedoplní a na prepísanie sa pýtal len pri názve
+      // bez nej.
+      path += extension;
+      if (File(path).existsSync()) {
+        throw UserError('Súbor ${p.basename(path)} už existuje.');
+      }
+    }
+    try {
+      await File(path).writeAsBytes(bytes, flush: true);
+    } on FileSystemException {
+      throw UserError(
+        'Súbor ${p.basename(path)} sa nepodarilo uložiť. Nie je otvorený '
+        'v inom programe?',
+      );
+    }
+    return p.basename(path);
+  }
 
   @override
   String get deviceName => Platform.localHostname;
