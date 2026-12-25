@@ -132,7 +132,7 @@ class _AbsenceDialogState extends State<AbsenceDialog> {
   String get _where => _logs
       ? 'Pribudne medzi záznamy na odoslanie. Do Redmine odíde, až keď ho '
             'odošlete.'
-      : 'Ostáva v tomto počítači, do Redmine sa neposiela.';
+      : 'Ostáva v tomto ${app.here}, do Redmine sa neposiela.';
 
   Widget _preview() {
     final c = context.c;

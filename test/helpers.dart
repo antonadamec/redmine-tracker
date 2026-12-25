@@ -19,7 +19,17 @@ const issueA = IssueRef(101, 'Ukážková úloha A', 'Projekt');
 const issueB = IssueRef(102, 'Ukážková úloha B', 'Projekt');
 
 class FakeDesktop implements Desktop {
-  FakeDesktop({this.apiKey});
+  FakeDesktop({this.apiKey, this.isBrowser = false, this.invitation});
+  @override
+  final bool isBrowser;
+  @override
+  String? invitation;
+  @override
+  Uri? get webAddress =>
+      isBrowser ? Uri.parse('https://web.example.com/tracker/') : null;
+  String? unreachable;
+  @override
+  Future<String?> explainUnreachable(Uri redmine) async => unreachable;
   String? apiKey, firebaseToken, opened;
   DateTime? input;
   void Function(SessionEvent)? session;

@@ -157,6 +157,7 @@ class RedmineClient {
     required String apiKey,
     http.Client? httpClient,
     this.timeout = const Duration(seconds: 20),
+    this.explain,
   }) : base = normalizeUrl(baseUrl),
        _key = apiKey.trim(),
        _http = httpClient ?? http.Client();
@@ -167,6 +168,9 @@ class RedmineClient {
   final String _key;
   final http.Client _http;
   final Duration timeout;
+
+  /// Presnejší dôvod, prečo sa server nedá zavolať.
+  final Future<String?> Function(Uri base)? explain;
 
   static Uri normalizeUrl(String input) {
     var s = input.trim();
@@ -221,9 +225,10 @@ class RedmineClient {
         'Redmine neodpovedal včas.',
       );
     } catch (_) {
-      throw const RedmineException(
+      throw RedmineException(
         RedmineErrorKind.uncertain,
-        'Redmine nie je dostupný. Skontrolujte adresu a pripojenie.',
+        await explain?.call(base) ??
+            'Redmine nie je dostupný. Skontrolujte adresu a pripojenie.',
       );
     }
     final code = r.statusCode;

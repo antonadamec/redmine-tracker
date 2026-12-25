@@ -12,6 +12,19 @@ enum Secret {
 
 /// To, čo appka potrebuje od systému. V testoch sa nahrádza.
 abstract class Desktop {
+  /// Webová verzia: bez lišty, skratky, automatického spustenia a sledovania
+  /// nečinnosti.
+  bool get isBrowser;
+
+  /// Adresa webovej verzie, null mimo prehliadača.
+  Uri? get webAddress;
+
+  /// Firemný odkaz, s ktorým sa appka otvorila.
+  String? get invitation;
+
+  /// Prečo sa Redmine nedá zavolať, ak to systém vie zistiť presnejšie.
+  Future<String?> explainUnreachable(Uri redmine);
+
   DateTime lastInput(DateTime now);
 
   /// Tajomstvá patria do zabezpečeného úložiska, nie do databázy.

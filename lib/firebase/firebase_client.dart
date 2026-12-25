@@ -1,11 +1,23 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:http/http.dart' as http;
 
 class FirebaseException implements Exception {
-  const FirebaseException(this.message, {this.signedOut = false});
+  const FirebaseException(
+    this.message, {
+    this.signedOut = false,
+    this.denied = false,
+    this.code = '',
+  });
   final String message;
+
+  /// Pravidlá databázy prístup nepovolili.
+  final bool denied;
+
+  /// Kód chyby prihlasovania, napríklad `EMAIL_EXISTS`.
+  final String code;
 
   /// Prihlásenie už neplatí, treba zadať heslo znova.
   final bool signedOut;
@@ -46,6 +58,7 @@ class FirebaseClient {
   final String apiKey;
   final FirebaseHosts hosts;
   final Duration timeout;
+
   final http.Client _http;
   final DateTime Function() _now;
 
@@ -75,22 +88,52 @@ class FirebaseClient {
   // ---- prihlásenie
 
   Future<void> signIn(String email, String password) async {
+    final j = await _account('signInWithPassword', {
+      'email': email,
+      'password': password,
+      'returnSecureToken': true,
+    });
+    _accept(j['idToken'], j['refreshToken'], j['localId'], j['expiresIn']);
+  }
+
+  /// Založí účet s náhodným heslom, ktoré sa nikde neukáže. Používateľ si
+  /// nastaví svoje cez [sendPasswordReset]. Prihlásenie tohto klienta nemení.
+  Future<String> createUser(String email) async {
+    final random = Random.secure();
+    final j = await _account('signUp', {
+      'email': email,
+      'password': base64Url.encode([
+        for (var i = 0; i < 24; i++) random.nextInt(256),
+      ]),
+      'returnSecureToken': true,
+    });
+    final uid = j['localId'];
+    if (uid is! String) {
+      throw const FirebaseException('Firebase poslal nečakanú odpoveď.');
+    }
+    return uid;
+  }
+
+  /// Firebase pošle e-mail s odkazom na nastavenie hesla.
+  Future<void> sendPasswordReset(String email) => _account('sendOobCode', {
+    'requestType': 'PASSWORD_RESET',
+    'email': email,
+  });
+
+  Future<Map<dynamic, dynamic>> _account(String action, Object body) async {
     final r = await _send(
       http.Request(
           'POST',
-          Uri.parse('${hosts.identity}/accounts:signInWithPassword')
+          Uri.parse('${hosts.identity}/accounts:$action')
               .replace(queryParameters: {'key': apiKey}),
         )
         ..headers['content-type'] = 'application/json'
-        ..body = jsonEncode({
-          'email': email,
-          'password': password,
-          'returnSecureToken': true,
-        }),
+        ..headers['X-Firebase-Locale'] = 'sk'
+        ..body = jsonEncode(body),
     );
     final j = _json(r) as Map? ?? const {};
     if (r.statusCode != 200) throw _authError(j);
-    _accept(j['idToken'], j['refreshToken'], j['localId'], j['expiresIn']);
+    return j;
   }
 
   Future<void> _refresh() async {
@@ -137,6 +180,14 @@ class FirebaseClient {
       'OPERATION_NOT_ALLOWED' ||
       'PASSWORD_LOGIN_DISABLED' => const FirebaseException(
         'V projekte nie je zapnuté prihlásenie e-mailom a heslom.',
+      ),
+      'EMAIL_EXISTS' => const FirebaseException(
+        'Používateľ s týmto e-mailom už vo Firebase existuje.',
+        code: 'EMAIL_EXISTS',
+      ),
+      'ADMIN_ONLY_OPERATION' => const FirebaseException(
+        'Projekt nedovoľuje zakladať účty z appky. V Authentication, záložka '
+        '„Settings“, „User actions“ povoľte vytváranie účtov.',
       ),
       'TOO_MANY_ATTEMPTS_TRY_LATER' => const FirebaseException(
         'Priveľa pokusov, skúste to neskôr.',
@@ -197,6 +248,7 @@ class FirebaseClient {
       401 || 403 => const FirebaseException(
         'Databáza odmietla prístup. Skontrolujte pravidlá z návodu a či '
         'databáza patrí k tomu istému projektu ako Web API kľúč.',
+        denied: true,
       ),
       404 => const FirebaseException('Databáza na tejto adrese neexistuje.'),
       final s => FirebaseException('Databáza odpovedala chybou $s.'),
@@ -209,7 +261,12 @@ class FirebaseClient {
   /// Hodnota a značka verzie pre podmienený zápis.
   Future<(Object?, String)> getWithTag(String path) async {
     final r = await _call('GET', path, headers: {'X-Firebase-ETag': 'true'});
-    return (_json(r), r.headers['etag'] ?? '');
+    final tag = r.headers['etag'];
+    if (tag == null) {
+      // Bez značky by sa dala prepísať cudzia zmena.
+      throw const FirebaseException('Firebase poslal nečakanú odpoveď.');
+    }
+    return (_json(r), tag);
   }
 
   /// Zapíše, len ak sa uzol od [tag] nezmenil. Vráti zapísanú hodnotu.

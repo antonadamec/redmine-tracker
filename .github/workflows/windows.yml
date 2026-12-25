@@ -97,11 +97,53 @@ jobs:
           FIREBASE_EMULATOR: 1
         run: >
           npx --yes firebase-tools@16 emulators:exec --project demo-tracker
-          "cd ../.. && flutter test test/device_sync_test.dart"
+          "cd ../.. && flutter test --concurrency=1 test/device_sync_test.dart test/company_test.dart"
+
+  web:
+    if: github.event_name == 'push' || !startsWith(github.head_ref, 'claude/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.50.4
+          cache: true
+      - run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libx11-dev libxi-dev
+      - run: flutter pub get
+      - run: dart run tool/web/build.dart
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: build/web
+
+  # Zverejní web na GitHub Pages, ak sú v nastaveniach repozitára zapnuté.
+  pages:
+    needs: [build, firebase, web]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - id: enabled
+        run: |
+          if [ "$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .build_type 2>/dev/null)" = workflow ]; then
+            echo "on=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Web sa nezverejnil. V Settings, Pages nastavte Source na GitHub Actions."
+          fi
+      - id: deploy
+        if: steps.enabled.outputs.on == 'true'
+        uses: actions/deploy-pages@v5
 
   # Nová verzia v pubspec.yaml na vetve main = nové vydanie.
   release:
-    needs: [build, firebase]
+    needs: [build, firebase, web]
     if: github.ref == 'refs/heads/main' && github.event_name == 'push' && needs.build.outputs.version != ''
     runs-on: ubuntu-latest
     permissions:
@@ -114,10 +156,15 @@ jobs:
       - uses: actions/download-artifact@v7
         with:
           name: instalator
+      - uses: actions/download-artifact@v7
+        with:
+          name: github-pages
       - run: |
+          mkdir web && tar -xf artifact.tar -C web
+          (cd web && zip -qr "../RedmineTracker-${TAG#v}-web.zip" .)
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "$TAG už je vydaná."
             exit 0
           fi
-          gh release create "$TAG" RedmineTracker-*-setup.exe \
+          gh release create "$TAG" RedmineTracker-*-setup.exe RedmineTracker-*-web.zip \
             --target "$GITHUB_SHA" --title "Redmine Tracker ${TAG#v}" --generate-notes

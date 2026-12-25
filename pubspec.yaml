@@ -1,7 +1,7 @@
 name: redmine_tracker
 description: "Trackovanie času nad Redmine"
 publish_to: 'none'
-version: 0.2.0
+version: 0.3.0
 
 environment:
   sdk: ^3.14.4
@@ -19,6 +19,7 @@ dependencies:
   path: ^1.9.1
   path_provider: ^2.1.7
   sqlite3: ^3.9.4
+  web: ^1.1.1
   win32: ^6.4.0
 dev_dependencies:
   flutter_test:

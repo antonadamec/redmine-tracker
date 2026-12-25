@@ -16,6 +16,9 @@ abstract class TestFirebase {
   FirebaseHosts get hosts;
   http.Client client();
   Future<void> addUser(String email, String password);
+
+  /// Zápis mimo pravidiel, ako keď ho niekto urobí v konzole. null zmaže.
+  Future<void> console(String path, Object? value);
 }
 
 class _Emulator implements TestFirebase {
@@ -41,11 +44,30 @@ class _Emulator implements TestFirebase {
       throw StateError(r.body);
     }
   }
+
+  @override
+  Future<void> console(String path, Object? value) async {
+    final r = await http.put(
+      Uri.parse(
+        'http://127.0.0.1:9000/$path.json?ns=demo-tracker-default-rtdb',
+      ),
+      headers: {'authorization': 'Bearer owner'},
+      body: jsonEncode(value),
+    );
+    if (r.statusCode != 200) throw StateError(r.body);
+  }
 }
 
 class FakeFirebase implements TestFirebase {
   final _users = <String, String>{};
   final data = <String, Map<String, Map<String, dynamic>>>{};
+
+  /// Firemná časť: company, admins, members.
+  final tree = <String, Map<String, dynamic>>{};
+
+  /// Komu odišiel e-mail na nastavenie hesla.
+  final resets = <String>[];
+
   int _clock = 1766000000000;
   bool offline = false, open = false, indexed = true;
   int refreshes = 0;
@@ -60,6 +82,49 @@ class FakeFirebase implements TestFirebase {
   @override
   Future<void> addUser(String email, String password) async =>
       _users[email] = password;
+  @override
+  Future<void> console(String path, Object? value) async {
+    final [root, key] = path.split('/');
+    _set(root, {key: value});
+  }
+
+  void _set(String root, Map<dynamic, dynamic> values) {
+    final node = tree.putIfAbsent(root, () => {});
+    for (final MapEntry(:key, :value) in values.entries) {
+      value == null ? node.remove(key) : node['$key'] = value;
+    }
+    if (node.isEmpty) tree.remove(root);
+  }
+
+  bool _admin(String user) => tree['admins']?[user] == true;
+  bool _member(String user) =>
+      _admin(user) || (tree['members']?[user] as Map?)?['active'] == true;
+
+  http.Response _company(http.Request r, List<String> path, String user) {
+    final admin = _admin(user), root = path.first;
+    final denied = _json({'error': 'Permission denied'}, 401);
+    if (r.method == 'GET') {
+      final ok = switch (root) {
+        'company' => !tree.containsKey('company') || _member(user),
+        'admins' => admin || path.length > 1 && path[1] == user,
+        _ => admin,
+      };
+      if (!ok) return denied;
+      return _json(path.length == 1 ? tree[root] : tree[root]?[path[1]]);
+    }
+    final body = jsonDecode(r.body) as Map;
+    if (!admin || root == 'admins' && body.containsKey(user)) return denied;
+    _set(
+      root,
+      path.length == 1
+          ? body
+          : {
+              path[1]: {...?tree[root]?[path[1]] as Map?, ...body},
+            },
+    );
+    return _json(body);
+  }
+
   @override
   http.Client client() => MockClient((r) async {
     if (offline) throw const SocketException('offline');
@@ -92,6 +157,19 @@ class FakeFirebase implements TestFirebase {
           },
         }, 400);
       }
+      if (r.url.path.endsWith('accounts:signUp')) {
+        if (_users.containsKey(j['email'])) {
+          return _json({
+            'error': {'message': 'EMAIL_EXISTS'},
+          }, 400);
+        }
+        _users['${j['email']}'] = '${j['password']}';
+        return _json({'localId': '${j['email']}'.split('@').first});
+      }
+      if (r.url.path.endsWith('accounts:sendOobCode')) {
+        resets.add('${j['email']}');
+        return _json({'email': j['email']});
+      }
       if (_users[j['email']] != j['password']) {
         return _json({
           'error': {'message': 'INVALID_LOGIN_CREDENTIALS'},
@@ -122,6 +200,12 @@ class FakeFirebase implements TestFirebase {
 
     final path = r.url.path.replaceFirst('.json', '').split('/').skip(1);
     final user = '${q['auth']}'.replaceFirst('id-', '').split('@').first;
+    if (const {'company', 'admins', 'members'}.contains(path.first)) {
+      return _company(r, path.toList(), user);
+    }
+    if (!open && tree.containsKey('company') && !_member(user)) {
+      return _json({'error': 'Permission denied'}, 401);
+    }
     if (!open && (path.length < 2 || path.elementAt(1) != user)) {
       return _json({'error': 'Permission denied'}, 401);
     }

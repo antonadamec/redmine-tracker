@@ -85,6 +85,15 @@ class WindowsDesktop implements Desktop {
     _tray?.setVisible(true);
   }
 
+  @override
+  bool get isBrowser => false;
+  @override
+  Uri? get webAddress => null;
+  @override
+  String? get invitation => null;
+  @override
+  Future<String?> explainUnreachable(Uri redmine) async => null;
+
   // ---- nečinnosť
 
   @override

@@ -13,8 +13,10 @@ import '../domain/holidays.dart';
 import '../domain/models.dart';
 import '../domain/tracker_comment.dart';
 import '../firebase/firebase_client.dart';
+import '../firebase/invitation.dart';
 import '../platform/desktop.dart';
 import '../redmine/redmine_client.dart';
+import 'company.dart';
 import 'device_sync.dart';
 import 'entry_service.dart';
 import 'submit_service.dart';
@@ -130,6 +132,19 @@ class AppController extends ChangeNotifier {
   DateTime? devicesSyncedAt;
   String? devicesError;
   String devicesUrl = '', devicesKey = '', devicesEmail = '';
+
+  /// Celofiremné použitie: databázu určil správca.
+  bool companyMode = false;
+
+  /// Správca práve pripája databázu, ktorá firemná ešte len bude.
+  bool founding = false;
+
+  /// Nastavenia firmy z databázy, null = súkromná alebo ešte nenačítané.
+  CompanyConfig? company;
+
+  /// Či sa už podarilo zistiť, že databáza je alebo nie je firemná.
+  bool companyChecked = false;
+  bool isAdmin = false;
   Timer? _devicesTimer, _devicesSoon;
   StreamSubscription<void>? _localChanges;
 
@@ -160,6 +175,9 @@ class AppController extends ChangeNotifier {
   Future<void>? _loading;
   bool _dirty = false, _disposed = false;
 
+  /// Kde sú uložené dáta, do viet v šiestom páde.
+  String get here => desktop.isBrowser ? 'prehliadači' : 'počítači';
+
   DateTime get today => dayOf(now());
   bool get connected => client != null;
 
@@ -189,10 +207,10 @@ class AppController extends ChangeNotifier {
     _registerHotkey();
     if (timers) {
       _second = Timer.periodic(const Duration(seconds: 1), (_) => _tick());
-      _quarter = Timer.periodic(
-        const Duration(minutes: 15),
-        (_) => unawaited(refresh()),
-      );
+      _quarter = Timer.periodic(const Duration(minutes: 15), (_) {
+        unawaited(refresh());
+        unawaited(loadCompany());
+      });
     }
     _updateTray();
     await _restoreDevices();
@@ -215,6 +233,7 @@ class AppController extends ChangeNotifier {
         });
     if (connected) unawaited(_afterConnect());
     unawaited(syncDevices());
+    unawaited(loadCompany());
   }
 
   @override
@@ -712,8 +731,12 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  RedmineClient _newClient(String url, String key) =>
-      RedmineClient(baseUrl: url, apiKey: key, httpClient: httpClient?.call());
+  RedmineClient _newClient(String url, String key) => RedmineClient(
+    baseUrl: url,
+    apiKey: key,
+    httpClient: httpClient?.call(),
+    explain: desktop.explainUnreachable,
+  );
 
   /// Uloží nastavenie a hneď ho použije.
   Future<void> saveSettings(void Function(Settings s) change) async {
@@ -887,7 +910,18 @@ class AppController extends ChangeNotifier {
     devicesUrl = await db.pref('devices.url') ?? '';
     devicesKey = await db.pref('devices.key') ?? '';
     devicesEmail = await db.pref('devices.email') ?? '';
+    companyMode = await db.pref('devices.company') == 'true';
     final uid = await db.pref('devices.uid');
+    final link = desktop.invitation;
+    if (link != null) {
+      if (uid == null) {
+        await useInvitation(link);
+      } else if (Invitation.parse(link)?.databaseUrl != devicesUrl) {
+        notice.value =
+            'Odkaz patrí inej databáze. Ak ju chcete použiť, najprv sa '
+            'v Nastaveniach odhláste.';
+      }
+    }
     if (uid == null) return;
     try {
       final token = await desktop.readSecret(Secret.firebaseToken);
@@ -908,6 +942,77 @@ class AppController extends ChangeNotifier {
     _firebase = next;
   }
 
+  Future<void> setCompanyMode(bool value) async {
+    companyMode = value;
+    founding = false;
+    await db.setPref('devices.company', '$value');
+    notifyListeners();
+  }
+
+  void setFounding(bool value) {
+    founding = value;
+    notifyListeners();
+  }
+
+  /// Otvoril sa firemný odkaz a treba sa už len prihlásiť.
+  bool get invited =>
+      desktop.invitation != null && companyMode && devices == null;
+
+  /// Prevezme firemnú databázu z odkazu od správcu.
+  Future<bool> useInvitation(String link) async {
+    final invitation = Invitation.parse(link);
+    if (invitation == null) return false;
+    devicesUrl = invitation.databaseUrl;
+    devicesKey = invitation.apiKey;
+    await db.setPref('devices.url', devicesUrl);
+    await db.setPref('devices.key', devicesKey);
+    await setCompanyMode(true);
+    return true;
+  }
+
+  Future<void> forgetInvitation() async {
+    devicesUrl = devicesKey = '';
+    await db.setPref('devices.url', null);
+    await db.setPref('devices.key', null);
+    notifyListeners();
+  }
+
+  Future<void> sendPasswordReset(String email) async {
+    if (email.trim().isEmpty) throw const UserError('Zadajte e-mail.');
+    final client = _newFirebase(devicesUrl, devicesKey);
+    try {
+      await client.sendPasswordReset(email.trim());
+    } finally {
+      client.close();
+    }
+  }
+
+  /// Prístup k firemnej časti databázy, null bez prihlásenia.
+  Company? get companyAdmin => _firebase == null ? null : Company(_firebase!);
+
+  /// Zistí, či je databáza firemná a či ju spravuje prihlásený používateľ.
+  Future<void> loadCompany() async {
+    final firebase = _firebase;
+    if (firebase == null) return;
+    try {
+      final c = Company(firebase);
+      final admin = await c.isAdmin();
+      final config = await c.config();
+      if (_disposed || firebase != _firebase) return;
+      isAdmin = admin;
+      company = config;
+      companyChecked = true;
+      notifyListeners();
+    } on FirebaseException {
+      // Dôvod ukáže synchronizácia záznamov.
+    }
+  }
+
+  String _firebaseMessage(FirebaseException e) => e.denied && companyMode
+      ? 'Firemná databáza vám nepovolila prístup. Správca vás musí pridať '
+            'medzi používateľov.'
+      : e.message;
+
   /// Prihlási sa, overí pravidlá databázy a zapne synchronizáciu.
   /// Heslo sa nikam neukladá.
   Future<void> connectDevices({
@@ -927,8 +1032,11 @@ class AppController extends ChangeNotifier {
       sync = await _deviceSync(next);
       await sync.check();
       await desktop.writeSecret(Secret.firebaseToken, next.refreshToken);
-    } catch (_) {
+    } catch (e) {
       next.close();
+      if (e is FirebaseException && e.denied) {
+        throw FirebaseException(_firebaseMessage(e), denied: true);
+      }
       rethrow;
     }
     _useFirebase(next);
@@ -941,6 +1049,7 @@ class AppController extends ChangeNotifier {
     await db.setPref('devices.email', devicesEmail);
     await db.setPref('devices.uid', next.uid);
     await syncDevices();
+    await loadCompany();
   }
 
   /// Vypne synchronizáciu na tomto zariadení. Záznamy ostanú tu aj vo Firebase.
@@ -948,6 +1057,8 @@ class AppController extends ChangeNotifier {
     devices = null;
     devicesError = null;
     devicesSyncedAt = null;
+    company = null;
+    isAdmin = companyChecked = false;
     _useFirebase(null);
     submitter.claim = null;
     await db.setPref('devices.uid', null);
@@ -969,7 +1080,7 @@ class AppController extends ChangeNotifier {
       }
       devicesSyncedAt = now();
     } on FirebaseException catch (e) {
-      error = e.message;
+      error = _firebaseMessage(e);
     } catch (_) {
       error = 'Synchronizácia sa nepodarila, skúsi sa znova.';
     }
