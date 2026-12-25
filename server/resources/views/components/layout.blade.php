@@ -16,7 +16,7 @@
         <nav>
             <a href="{{ route('home') }}">Tracker</a>
             <a href="{{ route('companies') }}" @if(request()->routeIs('companies')) aria-current="page" @endif>Moje firmy</a>
-            @if(auth()->user()->server_admin || auth()->user()->administeredCompanies()->isNotEmpty())
+            @if(auth()->user()->administersServer() || auth()->user()->administeredCompanies()->isNotEmpty())
                 <a href="{{ route('admin.home') }}" @if(request()->routeIs('admin.*')) aria-current="page" @endif>Administrácia</a>
             @endif
             <a href="{{ route('account') }}" @if(request()->routeIs('account*')) aria-current="page" @endif>Moje konto</a>

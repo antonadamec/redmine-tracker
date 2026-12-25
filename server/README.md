@@ -86,6 +86,28 @@ Aktualizácia: `git pull` a `docker compose up -d --build`. Databáza sa upraví
   alebo administrácie ich v prehliadači nechá, na cudzom počítači sa preto odhláste
   v trackeri.
 
+## Firemné prihlásenie (Microsoft, Google, vlastné)
+
+Nastaví ho správca firmy na `/admin` v časti Firemné prihlásenie, kde je aj postup. Funguje
+s Microsoft Entra ID, Google Workspace a s poskytovateľom, ktorý vie OpenID Connect,
+napríklad Keycloak. Na serveri musí byť nastavená `TRACKER_URL`, Microsoft aj Google
+vyžadujú https.
+
+- Zamestnanec použije odkaz firmy, alebo na prihlasovacej stránke zadá jej skratku.
+  Prehliadač si firmu potom pamätá. Správca servera môže jednu firmu ponúknuť na
+  prihlasovacej stránke každému.
+- Nový človek dostane konto bez hesla. Kým správca nezapne „Nových ľudí pustiť hneď“, čaká na
+  schválenie.
+- **Pustí vždy len do tejto firmy.** Poskytovateľa určuje jej správca, preto cez neho nejde
+  otvoriť iné firmy toho istého človeka, správu servera, zmenu hesla ani overenia. Platí to aj
+  pre appku, ktorú človek takto potvrdí. Kto meria čas pre viac firiem v jednej appke, prihlási
+  sa e-mailom a heslom.
+- Kto už konto má, raz sa prihlási heslom a prepojenie potvrdí. Zhodný e-mail nestačí.
+- Dvojfázové overenie pri firemnom prihlásení rieši poskytovateľ.
+- Zrušenie konta u poskytovateľa neodhlási appku, ktorá už prihlásená je. Človeku, ktorý
+  odišiel, preto pozastavte prístup aj v zozname zamestnancov.
+- Poskytovateľa vo vnútornej sieti musí povoliť správca servera, rovnako ako Redmine.
+
 ## Ako to funguje
 
 - **Konto** má človek jedno a môže patriť do viacerých firiem, v každej s inou rolou.
@@ -101,7 +123,7 @@ Aktualizácia: `git pull` a `docker compose up -d --build`. Databáza sa upraví
 | --- | --- |
 | Zamestnanec | Meria svoj čas a vidí svoje firmy. |
 | Správca firmy | Zamestnanci, roly, pozvánky, kľúč a nastavenia svojej firmy. Heslo a overenie obnoví len kontu, ktoré patrí iba do nej. |
-| Správca servera | Registrácia, zoznam firiem, pozastavenie firmy a povolené vnútorné adresy Redmine. Dovnútra cudzej firmy nevidí. |
+| Správca servera | Registrácia, zoznam firiem, pozastavenie firmy, povolené vnútorné adresy a firma ponúknutá pri prihlásení. Dovnútra cudzej firmy nevidí. |
 
 Z konzoly (`docker compose exec app php artisan …`):
 
@@ -112,9 +134,7 @@ Z konzoly (`docker compose exec app php artisan …`):
 
 ## Čo príde ďalej
 
-1. Prihlásenie cez Microsoft, Google a vlastného poskytovateľa. Nastavuje sa pre firmu,
-   preto smie pustiť len do nej, nie do celého konta.
-2. Kubernetes a hotový obraz na stiahnutie.
+Kubernetes a hotový obraz na stiahnutie.
 
 ## Vývoj
 

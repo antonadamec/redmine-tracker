@@ -76,6 +76,8 @@ ol { padding-left: 20px; display: grid; gap: 8px }
 details { display: grid; gap: 10px }
 details > * + * { margin-top: 10px }
 summary { cursor: pointer; color: var(--primary) }
+details.card { display: block }
+.card > summary { font-weight: 600 }
 pre { overflow-x: auto; background: var(--soft); border-radius: 10px; padding: 12px; font-size: 13px }
 code { overflow-wrap: anywhere }
 
@@ -85,6 +87,9 @@ code { overflow-wrap: anywhere }
 .list li + li { border-top: 1px solid var(--line) }
 .list li > div:first-child { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere }
 .list li .muted { display: block }
+.stack { display: grid; gap: 8px }
+.stack .button { white-space: normal; text-align: center }
+.or { color: var(--muted); font-size: 13px; text-align: center }
 .actions { display: flex; flex-wrap: wrap; gap: 8px }
 .copy { display: flex; gap: 8px }
 .copy input { min-width: 0; background: var(--soft); border-color: transparent }

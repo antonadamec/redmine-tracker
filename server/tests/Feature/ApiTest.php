@@ -272,7 +272,7 @@ class ApiTest extends TestCase
     {
         $this->asBrowser($this->serverAdmin)->put("/admin/firmy/{$this->company->id}/nastavenia",
             ['company' => 'Prvá', 'redmine_url' => 'http://10.0.0.5/redmine/'])->assertSessionHasNoErrors();
-        $this->assertSame(['http://10.0.0.5'], Setting::internalRedmines());
+        $this->assertSame(['http://10.0.0.5'], Setting::internalAddresses());
         $this->assertSame('http://10.0.0.5/redmine', $this->company->fresh()->redmine_url);
     }
 

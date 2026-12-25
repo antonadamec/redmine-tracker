@@ -35,7 +35,7 @@ class ConnectController
         abort_unless(DeviceRequest::whereKey($connect->id)->delete() === 1, 410);
 
         return response()->json([
-            'token' => Device::issue(User::findOrFail($connect->user_id), $connect->name),
+            'token' => Device::issue(User::findOrFail($connect->user_id), $connect->name, $connect->company_id),
         ]);
     }
 }

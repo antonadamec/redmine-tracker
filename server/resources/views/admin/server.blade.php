@@ -1,16 +1,27 @@
 <x-admin title="Celý server">
     <section class="card">
-        <h2>Registrácia</h2>
+        <h2>Registrácia a prihlásenie</h2>
         <form method="post" action="{{ route('admin.server') }}">
             @csrf @method('put')
             <label class="check"><input type="checkbox" name="registration" value="1" @checked($registration)>
                 <span>Ktokoľvek si tu môže zaregistrovať vlastnú firmu<small>Pripojiť sa kľúčom alebo pozvánkou ide aj bez toho.</small></span></label>
+            @php($offered = $companies->whereNotNull('sso'))
+            @if($offered->isNotEmpty())
+                <div class="field">
+                    <label for="login_company">Firemné prihlásenie na prihlasovacej stránke</label>
+                    <select id="login_company" name="login_company" aria-describedby="login-company-help">
+                        <option value="">Neponúkať, každý zadá skratku firmy</option>
+                        @foreach($offered as $item)<option value="{{ $item->id }}" @selected($item->id === $loginCompany)>{{ $item->name }} ({{ $item->ssoLabel() }})</option>@endforeach
+                    </select>
+                    <p class="help" id="login-company-help">Názov firmy potom uvidí každý, kto stránku otvorí.</p>
+                </div>
+            @endif
             <button>Uložiť</button>
         </form>
     </section>
     <section class="card">
-        <h2>Redmine vo vnútornej sieti</h2>
-        <p>Firma si nastaví ľubovoľnú verejnú adresu. Adresy, ktoré vedú do vnútornej siete tohto servera, musíte povoliť vy.</p>
+        <h2>Adresy vo vnútornej sieti</h2>
+        <p>Redmine a vlastné prihlásenie si firma nastaví na ľubovoľnej verejnej adrese. Adresy, ktoré vedú do vnútornej siete tohto servera, musíte povoliť vy.</p>
         <form method="post" action="{{ route('admin.server.redmine') }}">
             @csrf @method('put')
             <div class="field">

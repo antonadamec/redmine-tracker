@@ -15,7 +15,7 @@ Route::controller(ConnectController::class)->prefix('connect')->group(function (
 Route::middleware(['client', 'auth'])->group(function () {
     Route::controller(MeController::class)->group(function () {
         Route::get('me', 'show');
-        Route::post('companies/join', 'join')->middleware('throttle:code');
+        Route::post('companies/join', 'join')->middleware(['full', 'throttle:code']);
         Route::delete('device', 'signOut');
     });
 

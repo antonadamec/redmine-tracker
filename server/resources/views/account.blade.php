@@ -7,6 +7,13 @@
             <ul class="codes">@foreach(session('recovery_codes') as $code)<li>{{ $code }}</li>@endforeach</ul>
         </section>
     @endif
+    @if($user->only !== null)
+        <section class="card">
+            <h2>{{ $user->name }}</h2>
+            <p>{{ $user->email }}</p>
+            <p class="muted">Prihlásili ste sa firemným kontom. Meno, heslo a dvojfázové overenie sa menia po prihlásení e-mailom a heslom.</p>
+        </section>
+    @else
     <div class="columns">
         <section class="card">
             <h2>Údaje</h2>
@@ -49,7 +56,22 @@
                 </form>
             @endif
         </section>
+        @if($identities->isNotEmpty())
+            <section class="card">
+                <h2>Prepojené firemné kontá</h2>
+                <p>Prihlásenie nimi otvorí vždy len danú firmu.</p>
+                <ul class="list plain">
+                    @foreach($identities as $identity)
+                        <li>
+                            <div><strong>{{ $identity->company->name }}</strong><span class="muted">{{ $identity->email }}</span></div>
+                            <form method="post" action="{{ route('sso.unlink', $identity) }}">@csrf @method('delete')<button class="secondary">Zrušiť</button></form>
+                        </li>
+                    @endforeach
+                </ul>
+            </section>
+        @endif
     </div>
+    @endif
     <section class="card">
         <h2>Prihlásené appky</h2>
         @if($devices->isEmpty())

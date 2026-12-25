@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Company;
 use App\Models\User;
 use App\Support\Setting;
 use App\Support\TwoFactor;
@@ -15,9 +16,18 @@ class LoginController
     /** Kto zadal správne heslo a ešte musí zadať kód z autentifikátora. */
     public const PENDING = 'login.pending';
 
-    public function show(): View
+    public function show(Request $request): View
     {
-        return view('auth.login', ['registration' => Setting::registrationAllowed()]);
+        $slug = $request->string('firma')->trim()->lower()->value();
+        $companies = Company::where('active', true)->whereNotNull('sso')->where(fn ($query) => $query
+            ->whereIn('slug', array_filter([$slug, $request->cookie(SsoController::COOKIE)]))
+            ->orWhere('id', Setting::loginCompany()))->orderBy('name')->get();
+
+        return view('auth.login', [
+            'registration' => Setting::registrationAllowed(),
+            'companies' => $companies,
+            'unknown' => $slug !== '' && ! $companies->contains('slug', $slug),
+        ]);
     }
 
     public function login(Request $request): RedirectResponse
@@ -92,6 +102,7 @@ class LoginController
 
     private function finish(Request $request, User $user, bool $remember): RedirectResponse
     {
+        $request->session()->forget(SsoController::SESSION);
         Auth::login($user, $remember);
         $request->session()->regenerate();
 
