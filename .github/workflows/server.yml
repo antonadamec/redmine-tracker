@@ -3,9 +3,25 @@ name: Server
 on:
   push:
     branches: [main, "claude/**"]
-    paths: ["server/**", ".github/workflows/server.yml"]
+    paths:
+      - "server/**"
+      # Tracker na webe je súčasťou obrazu.
+      - "lib/**"
+      - "web/**"
+      - "assets/**"
+      - "tool/web/**"
+      - "pubspec.*"
+      - ".github/workflows/server.yml"
   pull_request:
-    paths: ["server/**", ".github/workflows/server.yml"]
+    paths:
+      - "server/**"
+      # Tracker na webe je súčasťou obrazu.
+      - "lib/**"
+      - "web/**"
+      - "assets/**"
+      - "tool/web/**"
+      - "pubspec.*"
+      - ".github/workflows/server.yml"
 
 permissions:
   contents: read
@@ -51,7 +67,7 @@ jobs:
   compose:
     if: github.event_name == 'push' || !startsWith(github.head_ref, 'claude/')
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
       - run: docker compose up -d --build --wait --wait-timeout 180
@@ -59,5 +75,7 @@ jobs:
         run: |
           curl -fsSL http://localhost:8080/ | grep -q "Inštalačný kód"
           docker compose logs app | grep -q "Inštalačný kód: "
+      - name: Tracker je v obraze
+        run: curl -fsS -o /dev/null http://localhost:8080/tracker/main.dart.js
       - if: failure()
         run: docker compose logs

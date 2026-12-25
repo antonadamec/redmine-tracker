@@ -1,15 +1,43 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
+import 'dart:io';
 
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:redmine_tracker/data/database.dart';
 import 'package:redmine_tracker/domain/models.dart';
 import 'package:redmine_tracker/platform/desktop.dart';
 import 'package:redmine_tracker/services/timer_service.dart';
+
+/// Bez skutočných písiem by texty v testoch obrazoviek mali iné rozmery.
+Future<void> loadFonts() async {
+  Future<void> load(String family, List<String> files) async {
+    final loader = FontLoader(family);
+    for (final f in files) {
+      loader.addFont(
+        File(f).readAsBytes().then((b) => ByteData.sublistView(b)),
+      );
+    }
+    await loader.load();
+  }
+
+  const dir = 'assets/fonts';
+  await load('Red Hat Text', [
+    for (final w in ['400Regular', '600SemiBold', '700Bold'])
+      '$dir/RedHatText_$w.ttf',
+  ]);
+  await load('Red Hat Display', ['$dir/RedHatDisplay_700Bold.ttf']);
+  final root = Platform.environment['FLUTTER_ROOT'];
+  final icons = File(
+    '$root/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf',
+  );
+  if (root != null && icons.existsSync()) {
+    await load('MaterialIcons', [icons.path]);
+  }
+}
 
 AppDatabase memoryDb() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;

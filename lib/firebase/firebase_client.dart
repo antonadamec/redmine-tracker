@@ -73,7 +73,12 @@ class FirebaseClient {
     return Uri(scheme: 'https', host: host);
   }
 
-  void close() => _http.close();
+  final _closed = Completer<void>();
+
+  void close() {
+    if (!_closed.isCompleted) _closed.complete();
+    _http.close();
+  }
 
   // ---- prihlásenie
 
@@ -289,8 +294,12 @@ class FirebaseClient {
     Duration silence = const Duration(seconds: 75),
   }) async* {
     await _ensureToken();
-    final request = http.Request('GET', _uri(path, {'auth': _idToken!}))
-      ..headers['accept'] = 'text/event-stream';
+    // Samotné zavretie klienta otvorenú odpoveď v prehliadači neukončí.
+    final request = http.AbortableRequest(
+      'GET',
+      _uri(path, {'auth': _idToken!}),
+      abortTrigger: _closed.future,
+    )..headers['accept'] = 'text/event-stream';
     final http.StreamedResponse r;
     try {
       r = await _http.send(request).timeout(timeout);

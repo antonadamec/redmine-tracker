@@ -1,8 +1,7 @@
 # Zostavuje sa z koreňa repozitára, lebo tracker na webe je tá istá appka ako
 # pre Windows: docker build -f server/Dockerfile .
-FROM debian:stable-slim AS flutter
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl git unzip xz-utils \
-    && git clone --depth 1 --branch 3.50.4 https://github.com/flutter/flutter /flutter
+FROM buildpack-deps:stable AS flutter
+RUN git clone --depth 1 --branch 3.50.4 https://github.com/flutter/flutter /flutter
 ENV PATH="/flutter/bin:$PATH"
 WORKDIR /app
 COPY pubspec.yaml pubspec.lock ./
@@ -11,7 +10,8 @@ COPY assets assets
 COPY lib lib
 COPY tool/web tool/web
 COPY web web
-RUN dart run tool/web/build.dart
+# Bez „run“: to by najprv zostavovalo knižnice pre Linux.
+RUN dart tool/web/build.dart
 
 FROM scratch AS web
 COPY --from=flutter /app/build/web /

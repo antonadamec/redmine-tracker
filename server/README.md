@@ -1,8 +1,7 @@
 # Firemný server
 
-Webová aplikácia pre firmy, ktorú si prevádzkujete sami: kontá, firmy a administrácia.
-Laravel a MySQL v Dockeri. Meranie času na webe a prihlásenie z appky pre Windows
-na ňom zatiaľ nie sú, dovtedy používajte appku ako doteraz.
+Tracker pre firmy, ktorý si prevádzkujete sami: meranie času na webe, server pre appku
+na Windows, kontá, firmy a administrácia. Laravel a MySQL v Dockeri.
 
 ## Spustenie
 
@@ -13,6 +12,9 @@ cd server
 docker compose up -d --build
 docker compose logs app        # vypíše inštalačný kód
 ```
+
+Prvé zostavenie trvá niekoľko minút, lebo sa zostavuje aj web trackera. Potrebuje celý
+repozitár, nielen priečinok `server`, a asi 2 GB pamäte.
 
 Otvorte `http://localhost:8080`. Sprievodca si vypýta kód z konzoly a založí správcu
 servera s jeho firmou. Kód platí raz a najviac 24 hodín, nový vypíše
@@ -36,6 +38,11 @@ tracker.priklad.sk {
 }
 ```
 
+Ak je pred serverom iná proxy, nesmie zdržiavať odpovede z `/.well-known/mercure`. Je to
+trvalo otvorené spojenie, ktorým sa zariadenia hneď dozvedia o zmene. V nginx treba
+`proxy_buffering off;` a dlhší `proxy_read_timeout`. Bez toho sa zmeny prejavia do
+20 sekúnd.
+
 | Premenná | Význam |
 | --- | --- |
 | `TRACKER_URL` | Verejná adresa. Odkazy a pozvánky vedú na ňu. |
@@ -46,7 +53,7 @@ tracker.priklad.sk {
 ### Záloha
 
 Zálohujte databázu aj šifrovací kľúč, každé inde. Bez kľúča sa zo zálohy nedajú prečítať
-šifrované údaje, napríklad dvojfázové overenie.
+šifrované údaje: dvojfázové overenie a API kľúče Redmine.
 
 ```sh
 docker compose exec db sh -c 'mysqldump --no-tablespaces -utracker -p"$(cat /run/tracker-db/password)" tracker' > zaloha.sql
@@ -54,6 +61,30 @@ docker compose exec app cat /data/app.key > app.key
 ```
 
 Aktualizácia: `git pull` a `docker compose up -d --build`. Databáza sa upraví sama.
+
+## Meranie času
+
+- **Na webe** je tracker prihláseného človeka na úvodnej adrese.
+- **V appke pre Windows** sa prihlasuje v Nastaveniach na záložke Firemný server. Zadá sa adresa
+  servera, otvorí sa prehliadač a tam sa prihlásenie potvrdí. Appka heslo nikdy nevidí.
+  Prihlásenie platí, kým sa appka používa, a skončí po 180 dňoch bez použitia. Zariadenia
+  sa dajú odhlásiť v „Moje konto“, zmena hesla odhlási všetky.
+- **Firmy** sa prepínajú v hornej lište. Každá má vlastné záznamy, časovač, nastavenia aj
+  Redmine. V appke pre Windows ostáva aj súkromné použitie bez servera.
+- **Redmine:** adresu nastaví správca firmy, svoj API kľúč zadá každý sám. Bez kľúča sa
+  dá čas merať, ale úlohy sa nenačítajú a nič sa nedá odoslať. Kľúč je v databáze
+  zašifrovaný a Redmine volá server, preto na Redmine netreba povoľovať CORS. Pri zmene
+  adresy Redmine sa kľúče zmažú a každý zadá nový.
+- **Redmine vo vnútornej sieti** musí povoliť správca servera, inak by si ktorákoľvek
+  zaregistrovaná firma mohla cez server prezerať vašu sieť. Zoznam povolených adries je
+  v administrácii servera. Adresu, ktorú uloží sám pre svoju firmu, tým povolí.
+- **Záznamy a nastavenia** sú v MySQL. Správca firmy čas kolegov nevidí.
+- **Firebase** je voliteľný. Server posiela oznamy o zmenách sám. Ak správca firmy pripojí
+  vlastnú databázu Firebase, idú cez ňu. Prenáša sa len to, že sa niečo zmenilo, nikdy
+  záznamy ani kľúče.
+- Po odhlásení v trackeri sa údaje firiem z prehliadača zmažú. Odhlásenie na stránke konta
+  alebo administrácie ich v prehliadači nechá, na cudzom počítači sa preto odhláste
+  v trackeri.
 
 ## Ako to funguje
 
@@ -68,9 +99,9 @@ Aktualizácia: `git pull` a `docker compose up -d --build`. Databáza sa upraví
 
 | Kto | Čo smie |
 | --- | --- |
-| Zamestnanec | Vidí svoje firmy. |
+| Zamestnanec | Meria svoj čas a vidí svoje firmy. |
 | Správca firmy | Zamestnanci, roly, pozvánky, kľúč a nastavenia svojej firmy. Heslo a overenie obnoví len kontu, ktoré patrí iba do nej. |
-| Správca servera | Registrácia, zoznam firiem a pozastavenie firmy. Dovnútra cudzej firmy nevidí. |
+| Správca servera | Registrácia, zoznam firiem, pozastavenie firmy a povolené vnútorné adresy Redmine. Dovnútra cudzej firmy nevidí. |
 
 Z konzoly (`docker compose exec app php artisan …`):
 
@@ -81,13 +112,9 @@ Z konzoly (`docker compose exec app php artisan …`):
 
 ## Čo príde ďalej
 
-1. API s dlhodobým prihlásením pre appky, tracker na `/`, prepínanie firiem, kľúč Redmine
-   a nastavenie Firebase. Záznamy firmy budú v MySQL, Firebase bude voliteľný a prenesie
-   len správu, že sa niečo zmenilo. Kľúč Redmine bude na serveri zašifrovaný a do Firebase
-   nepôjde. „Správu firmy“ v appke nahradí `/admin`.
-2. Prihlásenie cez Microsoft, Google a vlastného poskytovateľa. Nastavuje sa pre firmu,
+1. Prihlásenie cez Microsoft, Google a vlastného poskytovateľa. Nastavuje sa pre firmu,
    preto smie pustiť len do nej, nie do celého konta.
-3. Kubernetes a hotový obraz na stiahnutie.
+2. Kubernetes a hotový obraz na stiahnutie.
 
 ## Vývoj
 

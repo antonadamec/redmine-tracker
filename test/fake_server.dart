@@ -43,11 +43,21 @@ class FakeServer {
         headers: {'content-type': 'application/json'},
       );
 
+  /// Otvorené spojenia s oznamami.
+  int get listening => _live.length;
+
   http.Client client() => MockClient.streaming((request, body) async {
     if (down) throw http.ClientException('offline');
     if (request.url.path == '/.well-known/mercure') {
       final live = StreamController<List<int>>();
       _live.add(live);
+      unawaited(
+        (request as http.Abortable).abortTrigger!.then((_) {
+          if (!_live.remove(live) || live.isClosed) return null;
+          live.addError(http.RequestAbortedException());
+          return live.close();
+        }),
+      );
       return http.StreamedResponse(live.stream, 200);
     }
     final r = http.Request(request.method, request.url)

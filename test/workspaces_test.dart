@@ -161,6 +161,20 @@ void main() {
     b.w.dispose();
   });
 
+  test('po odchode z firmy neostane otvorené spojenie s oznamami', () async {
+    a.w.dispose();
+    await a.start(timers: true);
+    await a.signIn();
+    await pumpEventQueue(times: 50);
+    expect(fake.listening, 1);
+    await a.w.open(2);
+    await pumpEventQueue(times: 50);
+    expect(fake.listening, 1);
+    await a.w.open(null);
+    await pumpEventQueue(times: 50);
+    expect(fake.listening, 0);
+  });
+
   test('Redmine ide cez server s kľúčom, ktorý v appke nie je', () async {
     await a.signIn();
     await expectLater(

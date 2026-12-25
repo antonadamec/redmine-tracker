@@ -1100,7 +1100,6 @@ class AppController extends ChangeNotifier with QuietAfterDispose {
           w.server,
           w.company.id,
           w.userId,
-          serverHttp: httpClient,
           firebaseHttp: firebaseHttp,
         ),
       );

@@ -271,21 +271,22 @@ class ServerClient {
   }
 
   /// Oznamy o zmenách priamo zo servera (Server-Sent Events). Prvá udalosť
-  /// (null) príde po pripojení. Spojenie drží [connection], kým ho niekto
-  /// nezavrie.
+  /// (null) príde po pripojení. Skončí po splnení [until].
   Stream<Object?> watch(
-    http.Client connection,
     String path,
     String token, {
+    required Future<void> until,
     Duration silence = const Duration(seconds: 100),
   }) async* {
-    final request = http.Request('GET', base.resolve(path))
-      ..headers['Accept'] = 'text/event-stream'
-      ..headers['Authorization'] = 'Bearer $token';
+    // Samotné zavretie klienta otvorenú odpoveď v prehliadači neukončí.
+    final request =
+        http.AbortableRequest('GET', base.resolve(path), abortTrigger: until)
+          ..headers['Accept'] = 'text/event-stream'
+          ..headers['Authorization'] = 'Bearer $token';
     const lost = ServerException('Spojenie s firemným serverom sa prerušilo.');
     final http.StreamedResponse r;
     try {
-      r = await connection.send(request).timeout(timeout);
+      r = await _http.send(request).timeout(timeout);
     } catch (_) {
       throw lost;
     }
