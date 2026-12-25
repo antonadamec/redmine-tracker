@@ -83,7 +83,8 @@ class _SyncCardState extends State<SyncCard> {
                       'odosiela aj ďalej len ručne.'
                 : 'Neodoslaný čas môže byť rovnaký na všetkých vašich '
                       'počítačoch. Údaje pôjdu cez vašu vlastnú databázu '
-                      'Firebase. Bez nej ostávajú len v tomto počítači.',
+                      'Firebase. Ak používate jeden počítač, nechajte '
+                      'polia prázdne, appka funguje aj bez nej.',
             style: _muted(context),
           ),
           if (problem != null) WarningBox(problem),
@@ -117,18 +118,23 @@ class _SyncCardState extends State<SyncCard> {
               label: 'Adresa databázy',
               hint: 'https://názov.europe-west1.firebasedatabase.app',
             ),
-            AppField(controller: key, label: 'Web API kľúč'),
-            AppField(controller: email, label: 'E-mail'),
-            AppField(
-              controller: password,
-              label: 'Heslo',
-              obscure: true,
-              onSubmitted: (_) => busy ? null : _connect(),
+            _Explained(
+              'Povie Firebase, do ktorého projektu sa prihlasujete. Nájdete ho '
+              'v nastaveniach projektu. Kľúč z Redmine sem nepatrí, do databázy '
+              'sa neposiela.',
+              AppField(controller: key, label: 'Web API kľúč'),
             ),
-            Text(
-              'Zadáva sa raz na každom zariadení. Heslo sa neukladá, '
-              'API kľúč z Redmine sa do databázy neposiela.',
-              style: _muted(context),
+            AppField(controller: email, label: 'E-mail'),
+            _Explained(
+              'Používateľ, ktorého ste si pridali vo Firebase, nie účet '
+              'Google. Bez neho by váš čas videl každý, kto zistí adresu '
+              'databázy. Heslo sa neukladá.',
+              AppField(
+                controller: password,
+                label: 'Heslo',
+                obscure: true,
+                onSubmitted: (_) => busy ? null : _connect(),
+              ),
             ),
             Align(
               alignment: Alignment.centerLeft,
@@ -144,6 +150,21 @@ class _SyncCardState extends State<SyncCard> {
       ),
     );
   }
+}
+
+class _Explained extends StatelessWidget {
+  const _Explained(this.text, this.field);
+  final String text;
+  final Widget field;
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    spacing: 6,
+    children: [
+      field,
+      Text(text, style: _muted(context).copyWith(fontSize: 13)),
+    ],
+  );
 }
 
 class _Fact extends StatelessWidget {

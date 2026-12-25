@@ -205,6 +205,7 @@ void main() {
     await go(tester, 'Prihlásiť a zapnúť');
     expect(find.textContaining('heslo nesedí'), findsOneWidget);
     await tester.enterText(find.byType(TextField).at(3), 'heslo');
+    await tester.ensureVisible(find.text('Prihlásiť a zapnúť'));
     await go(tester, 'Prihlásiť a zapnúť');
     expect(find.text('ja@example.com'), findsOneWidget);
     expect(app.devices, isNotNull);
