@@ -13,14 +13,20 @@ import '../domain/holidays.dart';
 import '../domain/models.dart';
 import '../domain/tracker_comment.dart';
 import '../firebase/firebase_client.dart';
+import '../firebase/firebase_store.dart';
 import '../firebase/invitation.dart';
 import '../platform/desktop.dart';
 import '../redmine/redmine_client.dart';
+import '../server/server_client.dart';
+import '../server/server_store.dart';
+import '../server/workplace.dart';
 import 'company.dart';
 import 'device_sync.dart';
 import 'entry_service.dart';
+import 'quiet_after_dispose.dart';
 import 'submit_service.dart';
 import 'sync_service.dart';
+import 'sync_store.dart';
 import 'timer_service.dart';
 
 enum AppTheme { system, light, dark }
@@ -82,15 +88,18 @@ class Settings {
 }
 
 /// Spája služby s obrazovkami a drží načítané dáta v pamäti.
-class AppController extends ChangeNotifier {
+class AppController extends ChangeNotifier with QuietAfterDispose {
   AppController({
     required this.db,
     required this.desktop,
     DateTime Function()? now,
     this.httpClient,
     this.firebaseHttp,
+    this.workplace,
+    AppDatabase? home,
     List<Duration>? verifyDelays,
-  }) : now = now ?? DateTime.now {
+  }) : now = now ?? DateTime.now,
+       home = home ?? db {
     timer = TimerService(
       db,
       now: this.now,
@@ -104,6 +113,12 @@ class AppController extends ChangeNotifier {
   }
 
   final AppDatabase db;
+
+  /// Predvoľby zariadenia (skratka, lišta), spoločné pre všetky firmy.
+  final AppDatabase home;
+
+  /// Firma na serveri, null = súkromné použitie.
+  final Workplace? workplace;
   final Desktop desktop;
   final DateTime Function() now;
   final http.Client Function()? httpClient;
@@ -181,7 +196,8 @@ class AppController extends ChangeNotifier {
   Timer? _second, _quarter;
   StreamSubscription<void>? _updates;
   Future<void>? _loading;
-  bool _dirty = false, _disposed = false;
+  bool _dirty = false;
+  bool get _disposed => disposed;
 
   /// Kde sú uložené dáta, do viet v šiestom páde.
   String get here => desktop.isBrowser ? 'prehliadači' : 'počítači';
@@ -296,7 +312,6 @@ class AppController extends ChangeNotifier {
 
   @override
   void dispose() {
-    _disposed = true;
     _second?.cancel();
     _quarter?.cancel();
     unawaited(_updates?.cancel());
@@ -775,9 +790,9 @@ class AppController extends ChangeNotifier {
     final p = {for (final r in await db.select(db.prefs).get()) r.key: r.value};
     s
       ..url = p['url'] ?? ''
-      ..autostart = p['autostart'] == 'true'
-      ..closeToTray = p['closeToTray'] != 'false'
-      ..hotkey = p['hotkey'] ?? 'Ctrl+Alt+T';
+      ..autostart = await home.pref('autostart') == 'true'
+      ..closeToTray = await home.pref('closeToTray') != 'false'
+      ..hotkey = await home.pref('hotkey') ?? 'Ctrl+Alt+T';
     await _loadShared();
     try {
       if (p['filter'] != null) {
@@ -792,6 +807,7 @@ class AppController extends ChangeNotifier {
     } catch (_) {
       // Poškodená vyrovnávacia pamäť, použijú sa predvolené hodnoty.
     }
+    if (workplace != null) return _useCompany();
     try {
       final key = await desktop.readSecret(Secret.redmineKey);
       hasApiKey = key != null && key.isNotEmpty;
@@ -799,6 +815,65 @@ class AppController extends ChangeNotifier {
     } catch (_) {
       syncError = 'Uložený API kľúč sa nedá prečítať, zadajte ho znova.';
     }
+  }
+
+  /// Adresu Redmine určuje firma a API kľúč má server.
+  Future<void> _useCompany() async {
+    final c = workplace!.company;
+    final url = c.redmineUrl ?? '';
+    if (settings.url.isNotEmpty && settings.url != url) await _forgetRemote();
+    settings.url = url;
+    await db.setPref('url', url);
+    hasApiKey = c.redmineKey;
+    final ready = url.isNotEmpty && hasApiKey;
+    if (ready == connected) return;
+    client?.close();
+    me = null;
+    client = ready
+        ? RedmineClient(
+            baseUrl: '${workplace!.server.api('companies/${c.id}/redmine')}',
+            server: workplace!.server,
+            httpClient: httpClient?.call(),
+          )
+        : null;
+  }
+
+  /// Správca firmy medzitým zmenil jej nastavenia.
+  Future<void> updateCompany(ServerCompany company) async {
+    final before = connected;
+    workplace!.company = company;
+    await _useCompany();
+    notifyListeners();
+    if (connected && !before) unawaited(_afterConnect());
+  }
+
+  /// Údaje patria k jednému Redmine a jednému človeku v ňom.
+  Future<void> _forgetRemote() => db.transaction(() async {
+    await db.delete(db.remoteEntries).go();
+    await db.delete(db.syncedMonths).go();
+  });
+
+  /// Pošle API kľúč firemnému serveru, ten ho overí a uloží zašifrovaný.
+  Future<Named> connectCompany(String key) async {
+    if (key.trim().isEmpty) throw const UserError('Zadajte API kľúč.');
+    final before = me, w = workplace!;
+    try {
+      await w.server.call(
+        'PUT',
+        'companies/${w.company.id}/redmine-key',
+        body: {'key': key.trim()},
+      );
+    } on ServerException catch (e) {
+      throw UserError(e.message);
+    }
+    w.company = w.company.withKey();
+    await _useCompany();
+    final user = await client!.currentUser();
+    if (before != null && before.id != user.id) await _forgetRemote();
+    me = user;
+    notifyListeners();
+    unawaited(_afterConnect());
+    return user;
   }
 
   RedmineClient _newClient(String url, String key) => RedmineClient(
@@ -821,12 +896,16 @@ class AppController extends ChangeNotifier {
     timer.awayCountsAsIdle = s.awayCountsAsIdle;
     if (s.hotkey != hotkey) _registerHotkey();
     for (final (k, v) in [
-      ('theme', s.theme.name),
-      ('idleMinutes', '${s.idleMinutes}'),
-      ('awayIdle', '${s.awayCountsAsIdle}'),
       ('autostart', '${s.autostart}'),
       ('closeToTray', '${s.closeToTray}'),
       ('hotkey', s.hotkey),
+    ]) {
+      await home.setPref(k, v);
+    }
+    for (final (k, v) in [
+      ('theme', s.theme.name),
+      ('idleMinutes', '${s.idleMinutes}'),
+      ('awayIdle', '${s.awayCountsAsIdle}'),
       ('countDrafts', '${s.countDrafts}'),
       ('activityId', s.activityId?.toString()),
       ('carryFrom', s.carryFrom == null ? null : isoDay(s.carryFrom!)),
@@ -846,7 +925,6 @@ class AppController extends ChangeNotifier {
   }
 
   /// Otestuje pripojenie a pri úspechu ho uloží. Prázdny [key] = ten uložený.
-  /// Údaje patria k jednému Redmine, preto sa pri zmene adresy zahodí kópia.
   Future<Named> connect(String url, String key) async {
     final useKey = key.trim().isEmpty
         ? await desktop.readSecret(Secret.redmineKey) ?? ''
@@ -863,10 +941,7 @@ class AppController extends ChangeNotifier {
     final changed =
         '${next.base}' != settings.url || (me != null && me!.id != user.id);
     if (changed && settings.url.isNotEmpty) {
-      await db.transaction(() async {
-        await db.delete(db.remoteEntries).go();
-        await db.delete(db.syncedMonths).go();
-      });
+      await _forgetRemote();
     }
     if (key.trim().isNotEmpty) {
       await desktop.writeSecret(Secret.redmineKey, useKey);
@@ -995,13 +1070,13 @@ class AppController extends ChangeNotifier {
     await reload();
   }
 
-  Future<DeviceSync> _deviceSync(FirebaseClient client) async {
+  Future<DeviceSync> _deviceSync(SyncStore store) async {
     var id = await db.pref('device.id');
     if (id == null) await db.setPref('device.id', id = newUid());
     return DeviceSync(
       db,
       timer,
-      client,
+      store,
       deviceId: id,
       deviceName: desktop.deviceName,
     )..onSettings = _useSharedSettings;
@@ -1014,6 +1089,17 @@ class AppController extends ChangeNotifier {
   );
 
   Future<void> _restoreDevices() async {
+    if (workplace case final w?) {
+      devices = await _deviceSync(
+        ServerStore(
+          w.server,
+          w.company.id,
+          w.userId,
+          firebaseHttp: firebaseHttp,
+        ),
+      );
+      return devices!.check();
+    }
     devicesUrl = await db.pref('devices.url') ?? '';
     devicesKey = await db.pref('devices.key') ?? '';
     devicesEmail = await db.pref('devices.email') ?? '';
@@ -1039,7 +1125,7 @@ class AppController extends ChangeNotifier {
           ..uid = uid
           ..refreshToken = token,
       );
-      devices = await _deviceSync(_firebase!);
+      devices = await _deviceSync(FirebaseStore(_firebase!));
     } catch (_) {
       devicesError = 'Synchronizácia je odhlásená, prihláste sa znova.';
     }
@@ -1116,7 +1202,7 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  String _firebaseMessage(FirebaseException e) => e.denied && companyMode
+  String _firebaseMessage(SyncException e) => e.denied && companyMode
       ? 'Firemná databáza vám nepovolila prístup. Správca vás musí pridať '
             'medzi používateľov.'
       : e.message;
@@ -1137,7 +1223,7 @@ class AppController extends ChangeNotifier {
     final DeviceSync sync;
     try {
       await next.signIn(email.trim(), password);
-      sync = await _deviceSync(next);
+      sync = await _deviceSync(FirebaseStore(next));
       await sync.check();
       await desktop.writeSecret(Secret.firebaseToken, next.refreshToken);
     } catch (e) {
@@ -1179,8 +1265,8 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> syncDevices() async {
-    final sync = devices, firebase = _firebase;
-    if (sync == null || firebase == null || _disposed) return;
+    final sync = devices;
+    if (sync == null || _disposed) return;
     submitter.claim = sync.claim;
     timer.beforeIdle = () =>
         syncDevices().timeout(const Duration(seconds: 10), onTimeout: () {});
@@ -1188,14 +1274,17 @@ class AppController extends ChangeNotifier {
     try {
       await sync.sync();
       if (devices != sync) return;
-      final token = firebase.refreshToken;
-      if (token != _savedToken) {
+      final token = _firebase?.refreshToken;
+      if (token != null && token != _savedToken) {
         await desktop.writeSecret(Secret.firebaseToken, token);
         _savedToken = token;
       }
       devicesSyncedAt = now();
-    } on FirebaseException catch (e) {
+    } on SyncException catch (e) {
       error = _firebaseMessage(e);
+      if (workplace != null && (e.signedOut || e.denied)) {
+        workplace!.onAccessLost?.call();
+      }
     } catch (_) {
       error = 'Synchronizácia sa nepodarila, skúsi sa znova.';
     }

@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart' show ChangeNotifier;
 import '../data/database.dart';
 import '../domain/format.dart';
 import '../domain/models.dart';
+import 'quiet_after_dispose.dart';
 
 enum IdleChoice { resume, keep, discard }
 
@@ -68,7 +69,7 @@ class IdlePeriod {
 
 /// Jediný časovač appky. Celý stav je v databáze, takže prežije zatvorenie
 /// aj pád. Do Redmine nikdy nič neposiela.
-class TimerService extends ChangeNotifier {
+class TimerService extends ChangeNotifier with QuietAfterDispose {
   TimerService(this._db, {required this._now, required this._lastInput});
 
   static const _idleKey = 'timer.idle';

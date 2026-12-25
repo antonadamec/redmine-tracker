@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 
 import '../domain/format.dart';
 import '../domain/models.dart';
+import '../server/server_client.dart' show ServerClient;
 
 enum RedmineErrorKind {
   /// Zlá adresa, žiadne pripojenie, zlý kľúč, zakázaný prístup a podobne.
@@ -154,7 +155,8 @@ class IssuePage {
 class RedmineClient {
   RedmineClient({
     required String baseUrl,
-    required String apiKey,
+    String apiKey = '',
+    this.server,
     http.Client? httpClient,
     this.timeout = const Duration(seconds: 20),
     this.explain,
@@ -166,6 +168,9 @@ class RedmineClient {
 
   final Uri base;
   final String _key;
+
+  /// Redmine sa volá cez firemný server, ktorý má kľúč u seba.
+  final ServerClient? server;
   final http.Client _http;
   final Duration timeout;
 
@@ -206,7 +211,7 @@ class RedmineClient {
     final request = http.Request(method, url)
       // Presmerovanie by mohlo poslať kľúč na iný server.
       ..followRedirects = false
-      ..headers['X-Redmine-API-Key'] = _key
+      ..headers.addAll(server?.headers ?? {'X-Redmine-API-Key': _key})
       ..headers['Accept'] = 'application/json';
     if (body != null) {
       request
@@ -232,6 +237,11 @@ class RedmineClient {
       );
     }
     final code = r.statusCode;
+    if (server != null &&
+        code >= 300 &&
+        !r.headers.containsKey('x-redmine-response')) {
+      throw _serverError(r);
+    }
     if (code >= 200 && code < 300) {
       if (r.bodyBytes.isEmpty) return const {};
       try {
@@ -265,6 +275,29 @@ class RedmineClient {
         'Adresa presmerúva inam. Zadajte konečnú adresu Redmine.',
       _ => 'Redmine požiadavku odmietol ($code).',
     });
+  }
+
+  /// Odpovedal firemný server, k Redmine sa volanie nedostalo alebo sa
+  /// nevie, ako dopadlo (504).
+  RedmineException _serverError(http.Response r) {
+    Object? json;
+    try {
+      json = jsonDecode(utf8.decode(r.bodyBytes));
+    } on FormatException {
+      // Napríklad stránka proxy, stačí číslo chyby.
+    }
+    final code = r.statusCode;
+    final message = json is Map && json['message'] is String
+        ? json['message'] as String
+        : null;
+    return RedmineException(
+      // 502 bez vysvetlenia je z proxy pred serverom, vtedy sa nevie nič.
+      code < 500 || code == 502 && message != null
+          ? RedmineErrorKind.rejected
+          : RedmineErrorKind.uncertain,
+      (code == 502 || code == 504 ? message : null) ??
+          ServerClient.error(code, json).message,
+    );
   }
 
   List<String> _errors(http.Response r) {

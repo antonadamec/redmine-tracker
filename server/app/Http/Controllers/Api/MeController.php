@@ -8,6 +8,7 @@ use App\Models\Device;
 use App\Models\Membership;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Auth;
 
 class MeController
 {
@@ -42,7 +43,12 @@ class MeController
 
     public function signOut(Request $request): Response
     {
-        Device::byToken($request->bearerToken())?->delete();
+        if ($request->bearerToken() !== null) {
+            Device::byToken($request->bearerToken())?->delete();
+        } else {
+            Auth::guard('web')->logout();
+            $request->session()->invalidate();
+        }
 
         return response()->noContent();
     }

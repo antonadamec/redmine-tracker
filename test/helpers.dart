@@ -31,7 +31,14 @@ class FakeDesktop implements Desktop {
   String? unreachable;
   @override
   Future<String?> explainUnreachable(Uri redmine) async => unreachable;
-  String? apiKey, firebaseToken, opened;
+  @override
+  Uri? server;
+  @override
+  Map<String, String> sessionHeaders = const {};
+  String? left;
+  @override
+  void leave(String path) => left = path;
+  String? apiKey, firebaseToken, serverToken, opened;
   DateTime? input;
   void Function(SessionEvent)? session;
   void Function()? hotkey;
@@ -41,11 +48,18 @@ class FakeDesktop implements Desktop {
   @override
   DateTime lastInput(DateTime now) => input ?? now;
   @override
-  Future<String?> readSecret(Secret secret) async =>
-      secret == Secret.redmineKey ? apiKey : firebaseToken;
+  Future<String?> readSecret(Secret secret) async => switch (secret) {
+    Secret.redmineKey => apiKey,
+    Secret.firebaseToken => firebaseToken,
+    Secret.serverToken => serverToken,
+  };
   @override
   Future<void> writeSecret(Secret secret, String? value) async =>
-      secret == Secret.redmineKey ? apiKey = value : firebaseToken = value;
+      switch (secret) {
+        Secret.redmineKey => apiKey = value,
+        Secret.firebaseToken => firebaseToken = value,
+        Secret.serverToken => serverToken = value,
+      };
   @override
   void openUrl(String url) => opened = url;
 

@@ -10,7 +10,7 @@ import 'desktop.dart';
 
 /// Appka v prehliadači.
 class WebDesktop implements Desktop {
-  WebDesktop._(this.invitation);
+  WebDesktop._(this.invitation, {this.server});
 
   final _storage = const FlutterSecureStorage();
 
@@ -32,6 +32,16 @@ class WebDesktop implements Desktop {
   static Future<WebDesktop> load() async {
     // Bez tohto môže prehliadač pri nedostatku miesta údaje zahodiť.
     unawaited(web.window.navigator.storage.persist().toDart);
+    // Stránku trackera vracia firemný server a pridá do nej svoju adresu.
+    final home = web.document
+        .querySelector('meta[name="tracker-server"]')
+        ?.getAttribute('content');
+    if (home != null) {
+      return WebDesktop._(
+        null,
+        server: Uri.parse(web.window.location.href).resolve(home),
+      );
+    }
     final hash = web.window.location.hash;
     if (hash.contains('firma=')) {
       web.window.history.replaceState(null, '', _here.toString());
@@ -55,6 +65,24 @@ class WebDesktop implements Desktop {
       return null;
     }
   }
+
+  @override
+  final Uri? server;
+
+  /// Laravel dá token proti cudzím stránkam do cookie, ktorú cudzia stránka
+  /// neprečíta.
+  @override
+  Map<String, String> get sessionHeaders {
+    for (final cookie in web.document.cookie.split('; ')) {
+      if (cookie.startsWith('XSRF-TOKEN=')) {
+        return {'X-XSRF-TOKEN': Uri.decodeComponent(cookie.substring(11))};
+      }
+    }
+    return const {};
+  }
+
+  @override
+  void leave(String path) => web.window.location.assign(path);
 
   @override
   final String? invitation;

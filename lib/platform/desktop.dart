@@ -6,7 +6,10 @@ enum Secret {
   redmineKey('redmine_api_key'),
 
   /// Prihlásenie do Firebase. Heslo sa neukladá nikde.
-  firebaseToken('firebase_refresh_token');
+  firebaseToken('firebase_refresh_token'),
+
+  /// Prihlásenie appky na firemný server.
+  serverToken('server_token');
 
   const Secret(this.storageKey);
   final String storageKey;
@@ -20,6 +23,15 @@ abstract class Desktop {
 
   /// Adresa webovej verzie, null mimo prehliadača.
   Uri? get webAddress;
+
+  /// Firemný server, z ktorého sa web otvoril. null = samostatná appka.
+  Uri? get server;
+
+  /// Hlavičky pre volania servera s prihlásením z prehliadača.
+  Map<String, String> get sessionHeaders;
+
+  /// Prejde v tejto karte na inú stránku servera. Mimo webu nerobí nič.
+  void leave(String path);
 
   /// Firemný odkaz, s ktorým sa appka otvorila.
   String? get invitation;

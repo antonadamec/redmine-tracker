@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../redmine/redmine_client.dart';
 import '../services/app_controller.dart';
 import '../services/entry_service.dart';
+import '../services/sync_store.dart';
 import 'theme.dart';
 
 class AppScope extends InheritedNotifier<AppController> {
@@ -30,6 +31,8 @@ Future<bool> guard(BuildContext context, Future<void> Function() run) async {
   } on UserError catch (e) {
     app.notice.value = e.message;
   } on RedmineException catch (e) {
+    app.notice.value = e.message;
+  } on SyncException catch (e) {
     app.notice.value = e.message;
   }
   return false;

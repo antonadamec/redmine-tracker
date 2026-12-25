@@ -2,35 +2,32 @@ import 'package:drift/drift.dart';
 
 import '../data/database.dart';
 import '../domain/models.dart';
-import '../firebase/firebase_client.dart';
 import 'shared_settings.dart';
+import 'sync_store.dart';
 import 'timer_service.dart';
 
 /// Synchronizuje záznamy medzi inštaláciami jedného používateľa.
 ///
-/// Lokálna databáza ostáva základom, appka funguje aj bez Firebase. Každý
-/// záznam je samostatný uzol `users/{uid}/entries/{uid záznamu}` s časom
-/// zápisu na serveri (`at`). Zapisuje sa len vtedy, keď sa uzol od posledného
-/// čítania nezmenil. Keď sa ten istý záznam zmenil na dvoch miestach:
+/// Lokálna databáza ostáva základom, appka funguje aj bez spojenia. Každý
+/// záznam je v [SyncStore] samostatný uzol s poradím zápisu (`at`). Zapisuje
+/// sa len vtedy, keď sa uzol od posledného čítania nezmenil. Keď sa ten istý záznam zmenil na dvoch miestach:
 /// odoslaný alebo práve odosielaný vyhrá vždy, úprava vyhrá nad zmazaním,
 /// inak platí neskoršia zmena.
 ///
-/// Spoločné nastavenia sú v `users/{uid}/settings`, pravidlá ich zlučovania
-/// má [SharedSettings]. Po každom zápise sa zmení malý uzol
-/// `users/{uid}/signal`, ktorý ostatné zariadenia počúvajú, takže sa o zmene
-/// dozvedia hneď a nemusia sa pýtať.
+/// Pravidlá zlučovania spoločných nastavení má [SharedSettings]. Ostatné
+/// zariadenia sa o zápise dozvedia hneď a nemusia sa pýtať.
 class DeviceSync {
   DeviceSync(
     this._db,
     this._timer,
-    this._client, {
+    this._store, {
     required this.deviceId,
     required this.deviceName,
   });
 
   final AppDatabase _db;
   final TimerService _timer;
-  final FirebaseClient _client;
+  final SyncStore _store;
   final String deviceId, deviceName;
 
   static const _cursorKey = 'sync.cursor';
@@ -46,19 +43,10 @@ class DeviceSync {
   Future<void>? _running;
   bool _again = false, _wrote = false;
 
-  String get _user => 'users/${_client.uid}';
-  String get _path => '$_user/entries';
-
-  /// Overí pravidlá databázy a pripraví ju pre prihláseného používateľa.
+  /// Overí úložisko a pripraví lokálnu databázu pre prihláseného človeka.
   Future<void> check() async {
-    if (await _client.isOpenToAnyone('users')) {
-      throw const FirebaseException(
-        'Databázu môže čítať ktokoľvek. Vložte do nej pravidlá z návodu '
-        'a skúste to znova.',
-      );
-    }
-    await _client.get(_path, {'orderBy': '"at"', 'limitToLast': '1'});
-    final account = '${_client.database.host}|${_client.uid}';
+    await _store.check();
+    final account = _store.account;
     if (await _db.pref(_accountKey) == account) return;
     // Iná databáza alebo používateľ: začína sa odznova, pošle sa všetko.
     await _db.transaction(() async {
@@ -82,8 +70,8 @@ class DeviceSync {
   /// Udalosť pri každej zmene z iného zariadenia a po pripojení. Skončí, keď
   /// sa spojenie preruší.
   Stream<void> get remoteChanges async* {
-    await for (final data in _client.watch('$_user/signal')) {
-      if (data is! Map || data['by'] != deviceId) yield null;
+    await for (final by in _store.watch()) {
+      if (by != deviceId) yield null;
     }
   }
 
@@ -115,47 +103,30 @@ class DeviceSync {
   /// Oznámi ostatným zariadeniam, že majú čo načítať.
   Future<void> _announce() async {
     if (!_wrote) return;
-    await _client.patch('$_user/signal', {
-      'entries': {'.sv': 'timestamp'},
-      'by': deviceId,
-    });
+    await _store.announce(deviceId);
     _wrote = false;
   }
 
   // ---- nastavenia
 
   Future<void> _syncSettings() async {
-    final signal = await _client.get('$_user/signal/settings');
-    final seen = await _db.pref(_settingsKey);
-    if (seen == null || seen != '$signal') {
-      final changed = await _settings.merge(
-        await _client.get('$_user/settings'),
-      );
-      await _db.setPref(_settingsKey, '$signal');
+    final version = await _store.settingsVersion();
+    if (await _db.pref(_settingsKey) != version) {
+      final changed = await _settings.merge(await _store.settings());
+      await _db.setPref(_settingsKey, version);
       if (changed) await onSettings?.call();
     }
     final changes = await _settings.changes();
     if (changes.isEmpty) return;
-    // Hodnoty aj oznam idú jedným zápisom, takže oznam nemôže chýbať.
-    await _client.patch(_user, {
-      for (final MapEntry(:key, :value) in (await _settings.nodes(
-        changes,
-      )).entries)
-        'settings/$key': value,
-      'signal/settings': {'.sv': 'timestamp'},
-      'signal/by': deviceId,
-    });
+    await _store.putSettings(await _settings.nodes(changes), deviceId);
     await _settings.sent(changes);
   }
 
-  // ---- z Firebase
+  // ---- z úložiska
 
   Future<void> _pull() async {
     final cursor = int.tryParse(await _db.pref(_cursorKey) ?? '');
-    final data = await _client.get(_path, {
-      'orderBy': '"at"',
-      if (cursor != null) 'startAt': '$cursor',
-    });
+    final data = await _store.entries(cursor);
     if (data is! Map) return;
     final nodes = <RemoteNode>[
       for (final MapEntry(:key, :value) in data.entries)
@@ -282,7 +253,7 @@ class DeviceSync {
     if (known == null) await _db.rememberIssue(issue);
   }
 
-  // ---- do Firebase
+  // ---- do úložiska
 
   /// Vráti false, ak niektorý uzol medzitým zmenilo iné zariadenie.
   Future<bool> _push() async {
@@ -306,7 +277,7 @@ class DeviceSync {
     }
     for (var i = 0; i < fresh.length; i += _batch) {
       final part = fresh.skip(i).take(_batch).toList();
-      final written = await _client.patch(_path, {
+      final written = await _store.putEntries({
         for (final (c, body) in part) c.uid: body,
       });
       for (final (c, _) in part) {
@@ -319,13 +290,13 @@ class DeviceSync {
   Future<bool> _put(EntryChange c, int base) async {
     final body = await _payload(c);
     if (body == null) return true;
-    final (current, tag) = await _client.getWithTag('$_path/${c.uid}');
+    final (current, tag) = await _store.entry(c.uid);
     if (current is Map && current['at'] != base) return false;
     try {
-      final written = await _client.putIfMatch('$_path/${c.uid}', tag, body);
+      final written = await _store.putEntry(c.uid, tag, body);
       await _written(c, written);
       return true;
-    } on FirebaseConflict {
+    } on SyncConflict {
       return false;
     }
   }
@@ -333,7 +304,7 @@ class DeviceSync {
   Future<void> _written(EntryChange c, Object? value) async {
     final at = value is Map ? value['at'] : null;
     if (at is! int) {
-      throw const FirebaseException('Firebase poslal nečakanú odpoveď.');
+      throw const SyncException('Synchronizácia poslala nečakanú odpoveď.');
     }
     _wrote = true;
     await _db.transaction(() async {
@@ -352,7 +323,6 @@ class DeviceSync {
 
   Future<Map<String, Object?>?> _payload(EntryChange c) async {
     final head = {
-      'at': {'.sv': 'timestamp'},
       'changed': c.changedAt,
       'device': {'id': deviceId, 'name': deviceName},
     };
@@ -395,7 +365,7 @@ class DeviceSync {
     if (e == null || e.device == null || await _changeOf(e.uid) != null) return;
     final base = await _baseOf(e.uid);
     if (base == null) return;
-    final (current, tag) = await _client.getWithTag('$_path/${e.uid}');
+    final (current, tag) = await _store.entry(e.uid);
     if (current is! Map || current['at'] != base) return;
     final change = EntryChange(
       uid: e.uid,
@@ -404,11 +374,8 @@ class DeviceSync {
     );
     final body = await _payload(change);
     try {
-      await _written(
-        change,
-        await _client.putIfMatch('$_path/${e.uid}', tag, body!),
-      );
-    } on FirebaseConflict {
+      await _written(change, await _store.putEntry(e.uid, tag, body!));
+    } on SyncConflict {
       return;
     }
     await _timer.refresh();
@@ -417,7 +384,7 @@ class DeviceSync {
 
   /// Obsadí záznam pred odoslaním do Redmine. Vráti false, ak ho medzitým
   /// zmenilo alebo odoslalo iné zariadenie; vtedy prevezme jeho stav.
-  /// Keď Firebase nie je dostupný, odoslanie nebrzdí: pred dvojitým zápisom
+  /// Keď úložisko nie je dostupné, odoslanie nebrzdí: pred dvojitým zápisom
   /// vtedy chráni kontrola duplicít v Redmine.
   Future<bool> claim(int id) async {
     try {
@@ -426,9 +393,9 @@ class DeviceSync {
       if (e == null || change == null) return true;
       final base = await _baseOf(e.uid);
       if (base == null) {
-        final written = await _client.patch(_path, {
-          e.uid: await _payload(change),
-        });
+        final body = await _payload(change);
+        if (body == null) return true;
+        final written = await _store.putEntries({e.uid: body});
         await _written(change, written is Map ? written[e.uid] : null);
         await _announce();
         return true;
@@ -437,14 +404,11 @@ class DeviceSync {
         await _announce();
         return true;
       }
-      final node = RemoteNode.parse(
-        e.uid,
-        await _client.get('$_path/${e.uid}'),
-      );
+      final node = RemoteNode.parse(e.uid, (await _store.entry(e.uid)).$1);
       if (node == null) return true;
       await _apply(node, e);
       return false;
-    } on FirebaseException {
+    } on SyncException {
       return true;
     }
   }
@@ -479,7 +443,7 @@ class DeviceSync {
           .go();
 }
 
-/// Jeden záznam tak, ako leží vo Firebase.
+/// Jeden záznam tak, ako leží v úložisku.
 class RemoteNode {
   RemoteNode._(this.uid, this.at, this._j);
   final String uid;

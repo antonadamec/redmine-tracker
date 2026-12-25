@@ -4,29 +4,19 @@ import 'dart:math';
 
 import 'package:http/http.dart' as http;
 
-class FirebaseException implements Exception {
+import '../services/sync_store.dart';
+
+class FirebaseException extends SyncException {
   const FirebaseException(
-    this.message, {
-    this.signedOut = false,
-    this.denied = false,
+    super.message, {
+    super.signedOut,
+    super.denied,
     this.code = '',
   });
-  final String message;
-
-  /// Pravidlá databázy prístup nepovolili.
-  final bool denied;
 
   /// Kód chyby prihlasovania, napríklad `EMAIL_EXISTS`.
   final String code;
-
-  /// Prihlásenie už neplatí, treba zadať heslo znova.
-  final bool signedOut;
-  @override
-  String toString() => message;
 }
-
-/// Uzol sa medzitým zmenil, podmienený zápis sa neurobil.
-class FirebaseConflict implements Exception {}
 
 /// Adresy prihlasovania. V testoch smerujú na emulátor.
 class FirebaseHosts {
@@ -94,6 +84,16 @@ class FirebaseClient {
       'returnSecureToken': true,
     });
     _accept(j['idToken'], j['refreshToken'], j['localId'], j['expiresIn']);
+  }
+
+  /// Prihlási sa tokenom, ktorý vydal firemný server.
+  Future<void> signInWithToken(String token) async {
+    final j = await _account('signInWithCustomToken', {
+      'token': token,
+      'returnSecureToken': true,
+    });
+    // UID odpoveď nemá, server ho posiela zvlášť v ceste k uzlu.
+    _accept(j['idToken'], j['refreshToken'], '', j['expiresIn']);
   }
 
   /// Založí účet s náhodným heslom, ktoré sa nikde neukáže. Používateľ si
@@ -243,7 +243,7 @@ class FirebaseClient {
       await _refresh();
       r = await once();
     }
-    if (r.statusCode == 412) throw FirebaseConflict();
+    if (r.statusCode == 412) throw SyncConflict();
     if (r.statusCode == 200 || r.statusCode == 204) return r;
     throw switch (r.statusCode) {
       400 when r.body.contains('indexOn') => const FirebaseException(
