@@ -3,13 +3,16 @@
 namespace App\Providers;
 
 use App\Http\Controllers\LoginController;
+use App\Http\Controllers\SsoController;
 use App\Models\Company;
 use App\Models\Device;
 use App\Models\User;
 use App\Support\Setting;
+use Illuminate\Auth\Events\Authenticated;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\URL;
@@ -25,13 +28,22 @@ class AppServiceProvider extends ServiceProvider
             URL::forceScheme(parse_url(config('app.url'), PHP_URL_SCHEME));
         }
 
-        Auth::viaRequest('device', fn (Request $request) => Device::byToken($request->bearerToken())?->user);
+        Auth::viaRequest('device', fn (Request $request) => Device::userByToken($request->bearerToken()));
+
+        // Firemné prihlásenie si rozsah nesie v session.
+        Event::listen(function (Authenticated $event) {
+            $company = $event->guard === 'web' ? session(SsoController::SESSION) : null;
+            if ($company !== null) {
+                $event->user->only = Company::whereKey($company)->whereNotNull('sso')->exists() ? $company : 0;
+            }
+        });
 
         Password::defaults(fn () => Password::min(10)->max(200));
 
-        Gate::define('server', fn (User $user) => $user->server_admin);
+        Gate::define('server', fn (User $user) => $user->administersServer());
         Gate::define('company', fn (User $user, Company $company) => $user->administers($company));
-        Gate::define('found', fn (User $user) => $user->server_admin || Setting::registrationAllowed());
+        Gate::define('found', fn (User $user) => $user->only === null
+            && ($user->server_admin || Setting::registrationAllowed()));
 
         $tooMany = function (Request $request, array $headers) {
             $message = "Priveľa pokusov. Skúste znova o {$headers['Retry-After']} s.";
@@ -47,6 +59,10 @@ class AppServiceProvider extends ServiceProvider
 
         // Registrácia, pripojenie kľúčom, pozvánky, zmena hesla.
         RateLimiter::for('account', fn (Request $request) => Limit::perMinute(20)
+            ->by($request->ip())->response($tooMany));
+
+        // Ráno sa z jednej kancelárie prihlasuje celá firma.
+        RateLimiter::for('sso', fn (Request $request) => Limit::perMinute(120)
             ->by($request->ip())->response($tooMany));
 
         // Appka sa pýta každé tri sekundy, za jednou adresou ich môže byť viac.

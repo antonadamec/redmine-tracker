@@ -8,6 +8,7 @@
                 @if($open)
                     <a class="sub" href="{{ route('admin.members', $item) }}" @if(request()->routeIs('admin.member*')) aria-current="page" @endif>Zamestnanci</a>
                     <a class="sub" href="{{ route('admin.settings', $item) }}" @if(request()->routeIs('admin.settings')) aria-current="page" @endif>Nastavenia</a>
+                    <a class="sub" href="{{ route('admin.sso', $item) }}" @if(request()->routeIs('admin.sso')) aria-current="page" @endif>Firemné prihlásenie</a>
                 @endif
             @endforeach
             @can('server')

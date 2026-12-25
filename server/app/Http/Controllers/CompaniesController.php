@@ -19,6 +19,7 @@ class CompaniesController
     public function index(Request $request): View
     {
         return view('companies', [
+            'only' => $request->user()->only !== null,
             'memberships' => $request->user()->memberships()->with('company')->get()
                 ->sortBy('company.name'),
         ]);

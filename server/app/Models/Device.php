@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Str;
 
 /** Prihlásená appka. Prihlásenie trvá, kým sa používa alebo ho človek nezruší. */
-#[Fillable(['user_id', 'name', 'token_hash', 'last_used_at'])]
+#[Fillable(['user_id', 'company_id', 'name', 'token_hash', 'last_used_at'])]
 class Device extends Model
 {
     public const UNUSED_DAYS = 180;
@@ -23,17 +23,30 @@ class Device extends Model
         return $this->belongsTo(User::class);
     }
 
-    public static function issue(User $user, string $name): string
+    public static function issue(User $user, string $name, ?int $company = null): string
     {
         $token = Str::random(64);
         static::create([
             'user_id' => $user->id,
+            'company_id' => $company,
             'name' => $name,
             'token_hash' => hash('sha256', $token),
             'last_used_at' => now(),
         ]);
 
         return $token;
+    }
+
+    /** Majiteľ s rovnakým rozsahom, s akým appku potvrdil. */
+    public static function userByToken(?string $token): ?User
+    {
+        $device = self::byToken($token);
+        $user = $device?->user;
+        if ($user) {
+            $user->only = $device->company_id;
+        }
+
+        return $user;
     }
 
     public static function byToken(?string $token): ?self

@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Middleware\ActiveMember;
+use App\Http\Middleware\FullAccount;
 use App\Http\Middleware\RequireInstallation;
 use App\Http\Middleware\SecurityHeaders;
 use App\Http\Middleware\SessionOrDevice;
@@ -20,7 +21,7 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->web(prepend: [SecurityHeaders::class], append: [RequireInstallation::class]);
         $middleware->api(prepend: [SecurityHeaders::class]);
-        $middleware->alias(['client' => SessionOrDevice::class, 'member' => ActiveMember::class]);
+        $middleware->alias(['client' => SessionOrDevice::class, 'member' => ActiveMember::class, 'full' => FullAccount::class]);
         // Pred prihlásením, inak by sa k sprievodcovi išlo cez prihlasovaciu stránku.
         $middleware->prependToPriorityList(AuthenticatesRequests::class, RequireInstallation::class);
         $middleware->prependToPriorityList(AuthenticatesRequests::class, SessionOrDevice::class);

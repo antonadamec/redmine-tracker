@@ -3,10 +3,10 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Models\Company;
+use App\Support\Address;
 use App\Support\Code;
 use App\Support\Firebase;
 use App\Support\InternalAddress;
-use App\Support\Redmine;
 use App\Support\Setting;
 use DomainException;
 use Illuminate\Http\RedirectResponse;
@@ -21,7 +21,7 @@ class CompanyController
     {
         $user = $request->user();
         $company = $user->administeredCompanies()->first();
-        abort_unless($company || $user->server_admin, 403);
+        abort_unless($company || $user->administersServer(), 403);
 
         return $company
             ? redirect()->route('admin.members', $company)
@@ -55,18 +55,18 @@ class CompanyController
 
     private function redmineUrl(Request $request, string $input): string
     {
-        $url = Redmine::normalize($input);
+        $url = Address::normalize($input);
         if ($url === null) {
             throw ValidationException::withMessages(['redmine_url' => 'Zadajte len adresu, bez mena, hesla a parametrov.']);
         }
         try {
-            Redmine::pin($url);
+            Address::options($url);
         } catch (InternalAddress $e) {
             // Správca servera svoju sieť pozná, jeho uloženie platí ako povolenie.
-            if (! $request->user()->server_admin) {
+            if (! $request->user()->administersServer()) {
                 throw ValidationException::withMessages(['redmine_url' => $e->getMessage()]);
             }
-            Setting::allowInternalRedmines([...Setting::internalRedmines(), Redmine::origin($url)]);
+            Setting::allowInternalAddresses([...Setting::internalAddresses(), Address::origin($url)]);
         } catch (DomainException) {
             // Nedostupné DNS uloženie nezastaví, overí sa až s kľúčom.
         }

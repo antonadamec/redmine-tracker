@@ -16,6 +16,13 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
 #[Hidden(['password', 'remember_token', 'two_factor_secret', 'recovery_codes'])]
 class User extends Authenticatable
 {
+    /**
+     * Firma, do ktorej pustilo firemné prihlásenie. Jeho poskytovateľa určuje
+     * správca tej firmy, preto k iným firmám ani ku kontu nesmie dať prístup.
+     * null = prihlásenie heslom, 0 = firma firemné prihlásenie zrušila.
+     */
+    public ?int $only = null;
+
     protected function casts(): array
     {
         return [
@@ -34,7 +41,13 @@ class User extends Authenticatable
 
     public function memberships(): HasMany
     {
-        return $this->hasMany(Membership::class);
+        return $this->hasMany(Membership::class)
+            ->when($this->only !== null, fn ($query) => $query->where('company_id', $this->only));
+    }
+
+    public function identities(): HasMany
+    {
+        return $this->hasMany(Identity::class);
     }
 
     public function devices(): HasMany
@@ -47,6 +60,11 @@ class User extends Authenticatable
         return $this->two_factor_confirmed_at !== null;
     }
 
+    public function administersServer(): bool
+    {
+        return $this->server_admin && $this->only === null;
+    }
+
     public function administers(Company $company): bool
     {
         return $this->administeredCompanies()->contains($company);
@@ -56,6 +74,7 @@ class User extends Authenticatable
     public function administeredCompanies(): Collection
     {
         return Company::where('active', true)
+            ->when($this->only !== null, fn ($query) => $query->whereKey($this->only))
             ->whereHas('memberships', fn ($query) => $query->where([
                 'user_id' => $this->id,
                 'role' => Role::Admin,
@@ -71,6 +90,6 @@ class User extends Authenticatable
     public function belongsOnlyTo(Company $company): bool
     {
         return ! $this->server_admin
-            && $this->memberships()->where('company_id', '!=', $company->id)->doesntExist();
+            && Membership::where('user_id', $this->id)->where('company_id', '!=', $company->id)->doesntExist();
     }
 }

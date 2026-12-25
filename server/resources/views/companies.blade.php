@@ -15,6 +15,9 @@
             @endforeach
         </ul>
     @endif
+    @if($only)
+        <p class="muted">Prihlásili ste sa firemným kontom, preto vidíte len túto firmu. Ostatné nájdete po prihlásení e-mailom a heslom.</p>
+    @else
     <div class="columns">
         <section class="card">
             <h2>Pripojiť sa k firme</h2>
@@ -35,4 +38,5 @@
             </section>
         @endcan
     </div>
+    @endif
 </x-layout>

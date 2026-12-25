@@ -19,7 +19,9 @@ class AccountController
 
         return view('account', [
             'user' => $user,
-            'devices' => $user->devices()->orderByDesc('last_used_at')->get(),
+            'identities' => $user->identities()->with('company')->get(),
+            'devices' => $user->devices()
+                ->when($user->only !== null, fn ($query) => $query->where('company_id', $user->only))->orderByDesc('last_used_at')->get(),
             'qr' => $user->two_factor_secret && ! $user->hasTwoFactor() ? $twoFactor->qrCode($user) : null,
         ]);
     }
@@ -50,7 +52,8 @@ class AccountController
 
     public function signOut(Request $request, Device $device): RedirectResponse
     {
-        abort_unless($device->user_id === $request->user()->id, 404);
+        $user = $request->user();
+        abort_unless($device->user_id === $user->id && in_array($user->only, [null, $device->company_id], true), 404);
         $device->delete();
 
         return back()->with('status', "Appka na zariadení {$device->name} je odhlásená.");
