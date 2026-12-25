@@ -392,6 +392,45 @@ void main() {
     await finish(tester);
   });
 
+  testWidgets('export mesiaca s výberom úloh', (tester) async {
+    await start(tester, size: const Size(1040, 640));
+    await go(tester, 'Export');
+    expect(find.text('Výkaz za december 2026'), findsOneWidget);
+    expect(find.textContaining('Vynechané: bežiaci časovač'), findsOneWidget);
+    await shot(tester, 'export');
+    await go(tester, 'Pridať úlohu');
+    await shot(tester, 'export-okrem');
+    await tester.tap(find.byType(CheckboxListTile).first);
+    await tester.tap(find.byType(CheckboxListTile).last);
+    await settle(tester);
+    await go(tester, 'Použiť výber');
+    expect(find.byTooltip('Odobrať zo zoznamu'), findsNWidgets(2));
+    await shot(tester, 'export-okrem-vybrane');
+    final files = (app.desktop as FakeDesktop).files;
+    for (final f in ['Excel', 'CSV']) {
+      await go(tester, f);
+    }
+    expect(files.keys, ['vykaz-2026-12.xlsx', 'vykaz-2026-12.csv']);
+    expect(find.text('Uložené: vykaz-2026-12.csv'), findsOneWidget);
+    await go(tester, 'Len vybrané');
+    expect(find.text('Pridajte aspoň jednu úlohu.'), findsOneWidget);
+    await go(tester, 'CSV');
+    expect(files.length, 2);
+    // Výber prežije prechod na inú obrazovku, starší mesiac sa dotiahne.
+    await go(tester, 'Úlohy');
+    await go(tester, 'Export');
+    await go(tester, 'Všetky');
+    expect(find.byTooltip('Odobrať zo zoznamu'), findsNWidgets(2));
+    redmine.addTime(issue: 101, day: '2026-09-02', hours: 1);
+    for (var i = 0; i < 3; i++) {
+      await tester.tap(find.byTooltip('Predošlý mesiac'));
+      await settle(tester);
+    }
+    expect(find.text('Výkaz za september 2026'), findsOneWidget);
+    expect(find.textContaining('1 záznam, z Redmine načítané'), findsOneWidget);
+    await finish(tester);
+  });
+
   testWidgets('tmavý režim a návrat z nečinnosti', (tester) async {
     await start(tester);
     await tester.runAsync(() async {
@@ -413,6 +452,8 @@ void main() {
     await shot(tester, 'den-tmavy');
     await go(tester, 'Mesiac');
     await shot(tester, 'mesiac-tmavy');
+    await go(tester, 'Export');
+    await shot(tester, 'export-tmavy');
     await finish(tester);
   });
 }

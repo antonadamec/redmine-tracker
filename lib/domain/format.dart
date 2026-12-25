@@ -111,6 +111,11 @@ const monthsGenitive = [
 String longDay(DateTime d) =>
     '${weekdays[d.weekday - 1]} ${d.day}. ${monthsGenitive[d.month - 1]}';
 
+/// Skráti text na [length] znakov.
+String cut(String s, int length) => s.length <= length
+    ? s
+    : '${String.fromCharCodes(s.runes.take(length - 1))}…';
+
 /// Slovenské tvary: 1 záznam, 2 záznamy, 5 záznamov.
 String plural(int n, String one, String few, String many) =>
     '$n ${n == 1

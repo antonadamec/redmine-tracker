@@ -1,9 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../domain/format.dart';
+import '../export/report.dart';
 import '../services/app_controller.dart';
 import '../services/issue_search.dart';
 import '../services/timer_service.dart';
+import 'export_screen.dart';
 import 'issue_link.dart';
 import 'overview_screen.dart';
 import 'settings_screen.dart';
@@ -144,7 +146,7 @@ class _TitleBar extends StatelessWidget {
   );
 }
 
-enum Screen { tasks, overview, settings }
+enum Screen { tasks, overview, export, settings }
 
 class Shell extends StatefulWidget {
   const Shell({super.key, this.dragArea});
@@ -156,6 +158,7 @@ class Shell extends StatefulWidget {
 class _ShellState extends State<Shell> {
   late final AppController app = AppScope.read(context);
   late final search = IssueSearch(app);
+  final exportFilter = ExportFilter();
   late Screen screen =
       !app.invited && (app.connected || app.settings.url.isNotEmpty)
       ? Screen.tasks
@@ -223,6 +226,7 @@ class _ShellState extends State<Shell> {
         for (final (s, label) in const [
           (Screen.tasks, 'Úlohy'),
           (Screen.overview, 'Dnes / Týždeň / Mesiac'),
+          (Screen.export, 'Export'),
           (Screen.settings, 'Nastavenia'),
         ])
           Semantics(
@@ -274,6 +278,7 @@ class _ShellState extends State<Shell> {
                 onSetup: () => setState(() => screen = Screen.settings),
               ),
               Screen.overview => const OverviewScreen(),
+              Screen.export => ExportScreen(filter: exportFilter),
               Screen.settings => const SettingsScreen(),
             },
           ),

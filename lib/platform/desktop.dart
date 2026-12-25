@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import '../services/timer_service.dart';
 
 enum Secret {
@@ -39,6 +41,10 @@ abstract class Desktop {
   void showWindow();
   void quit();
   void openUrl(String url);
+
+  /// Na Windows sa spýta, kam súbor uložiť, v prehliadači ho stiahne. Vráti
+  /// názov uloženého súboru, null = používateľ to zrušil.
+  Future<String?> saveFile(String name, String mimeType, Uint8List bytes);
 
   /// Názov tohto počítača, uvidia ho ostatné moje zariadenia.
   String get deviceName;

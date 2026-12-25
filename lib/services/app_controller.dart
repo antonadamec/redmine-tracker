@@ -933,6 +933,9 @@ class AppController extends ChangeNotifier {
     }
   }
 
+  /// Kedy sa mesiac naposledy načítal z Redmine, null = ešte nikdy.
+  DateTime? syncedAt(DateTime month) => _synced[month];
+
   /// Pri listovaní do minulosti dotiahne mesiac, ktorý ešte nie je načítaný.
   void ensureMonth(DateTime day) {
     final m = monthOf(day);
